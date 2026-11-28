@@ -425,8 +425,9 @@ fieldset.seg{position:relative}
 .editor h4{margin:0;display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-family:var(--font-display);font-weight:400;font-size:1.1rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
 .editor h4 span{color:var(--pink-2)}
 .hint{margin:0;font-size:.9rem;font-weight:700;color:var(--muted)}
+.quick-screen{display:grid;gap:12px;padding:12px 0}.quick-screen p{margin:0}.quick-label{font-weight:900;letter-spacing:.12em;color:var(--muted)}.quick-task-card{display:flex;align-items:center;min-height:140px;padding:20px;border:3px solid var(--line);border-radius:var(--r-lg);background:var(--card)}.quick-timer-option summary{min-height:44px;padding:10px 0;cursor:pointer;font-weight:800;color:var(--muted)}.quick-screen .setup-title{font-size:clamp(2rem,10vw,2.8rem)}
 .setup{display:flex;flex-direction:column;gap:8px;padding:2px 0 0}
-.setup .card{padding:10px}.setup .btn-xl{min-height:64px}.setup .intro{font-size:1rem}.spts,.hv,.lscore,.pt-num{font-variant-numeric:tabular-nums}
+.setup > .setup-title{font-size:clamp(1.8rem,8vw,2.2rem)}.setup #setup-quick-play{min-height:48px;font-size:1rem;padding:8px;letter-spacing:0;text-transform:none}.setup .card{padding:10px}.setup .btn-xl{min-height:64px}.setup .intro{font-size:1rem}.spts,.hv,.lscore,.pt-num{font-variant-numeric:tabular-nums}
 .scr-win,.scr-miss{gap:6px;padding:12px}.scr-win .bigicon,.scr-miss .bigicon{width:64px;height:64px;font-size:2.5rem}.scr-win .points .pt-num,.scr-miss .points .pt-num{font-size:3rem}
 .setup-title{margin:0;font-family:var(--font-display);font-weight:400;font-size:clamp(2.2rem,12vw,3.2rem);line-height:1;letter-spacing:.03em;text-transform:uppercase;color:var(--gold);text-shadow:3px 3px 0 var(--gold-edge)}
 .field{display:grid;gap:6px}
@@ -1366,6 +1367,11 @@ function sanitizeState(raw) {
   if (d.step === "select" || d.step === "out" || d.step === "result") { d.task = null; }
   if (d.step !== "live") { d.endAt = null; }
   d.queuedNext = turnSteps.indexOf(d.step) >= 0 ? toInt(raw.queuedNext, 0, n - 1, null) : null;
+  /* Quick Play fields are added only when the save has them, so a save
+     from before Quick Play loads exactly as it did. */
+  if (Array.isArray(raw.quickUsed)) { d.quickUsed = toStrList(raw.quickUsed, quickDeck(d)); }
+  var qk = cleanQuick(raw.quick, d);
+  if (qk) { d.quick = qk; }
   return d;
 }
 
@@ -1393,6 +1399,144 @@ function completeTurn(s, success, elapsed, reason) {
   s.endAt = null;
   s.step = "result";
   return s;
+}
+
+/* Section: Quick Play. No names, no scores, just random challenges. It lives
+   in two optional saved fields: quick (the screen in progress) and quickUsed
+   (its own no-repeat list). Every function below returns ok true with a new
+   state or ok false with a plain error, never changes its input, and never
+   touches scores, history, turn order, the task deck, players, or setup. */
+var QUICK_STEPS = ["ready", "secret", "go"];
+var QUICK_DONE = ["got", "up"];
+
+/* The family's own list (their tasks plus built-ins still on), minus the
+   guest of honor task, because Quick Play has no names. */
+function quickDeck(state) {
+  var names = (Array.isArray(state.roster) ? state.roster : []).filter(function (n) { return typeof n === "string" && n.trim(); }).map(function (n) {
+    return new RegExp("(^|[^\\p{L}\\p{N}])" + n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "([^\\p{L}\\p{N}]|$)", "iu");
+  });
+  return activeTasks(state).filter(function (t) {
+    return !isGuestTask(t) && !/\{guest\}/i.test(t) && !names.some(function (name) { return name.test(t); });
+  });
+}
+
+function newQuick(state) {
+  var len = TIMER_OPTIONS.indexOf(state.defaultTimer) >= 0 ? state.defaultTimer : DEFAULT_TIMER;
+  return { step: "ready", task: null, endAt: null, len: len, done: null };
+}
+
+/* A real turn or a running practice timer is never interrupted. */
+function quickBlocked(state) {
+  if (state.setupDone && TURN_STEPS.indexOf(state.step) >= 0) { return "Finish the turn first."; }
+  if (state.practice && state.practice.step === "live") { return "Finish the practice round first."; }
+  return null;
+}
+
+function quickAt(state, steps) {
+  return !!(state && state.quick && typeof state.quick === "object" && steps.indexOf(state.quick.step) >= 0);
+}
+
+function quickNope() {
+  return { ok: false, error: "That does not work on this Quick Play screen." };
+}
+
+function quickStart(state, rng) {
+  var why = quickBlocked(state);
+  if (why) { return { ok: false, error: why }; }
+  var s = cloneState(state);
+  s.quick = newQuick(s);
+  return quickDraw(s, rng);
+}
+
+function quickDraw(state, rng) {
+  var s = cloneState(state);
+  var deck = quickDeck(s);
+  if (!deck.length) { s.quick = newQuick(s); return { ok: true, state: s }; }
+  var d = drawFromDeck(deck, Array.isArray(s.quickUsed) ? s.quickUsed : [], rng);
+  s.quickUsed = d.used;
+  s.quick = { step: "secret", task: d.item, endAt: null, len: s.quick.len, done: null };
+  return { ok: true, state: s };
+}
+
+/* From the ready screen: deal a challenge for the group. */
+function quickShow(state, rng) {
+  if (!quickAt(state, ["ready"])) { return quickNope(); }
+  return quickDraw(state, rng);
+}
+
+/* On the secret screen: swap for a different challenge. */
+function quickAnother(state, rng) {
+  if (!quickAt(state, ["secret"])) { return quickNope(); }
+  return quickDraw(state, rng);
+}
+
+/* Hide the challenge and move on. The text leaves the state with it. */
+function quickHide(state) {
+  if (!quickAt(state, ["secret"])) { return quickNope(); }
+  var s = cloneState(state);
+  s.quick = { step: "go", task: null, endAt: null, len: s.quick.len, done: null };
+  return { ok: true, state: s };
+}
+
+/* The optional countdown. Off until someone starts it. */
+function quickTimerStart(state, now) {
+  if (!quickAt(state, ["go"]) || state.quick.done || state.quick.endAt !== null) { return quickNope(); }
+  var s = cloneState(state);
+  s.quick.endAt = now + s.quick.len * 1000;
+  return { ok: true, state: s };
+}
+
+/* They got it. A tap after the timer ran out counts as time up. */
+function quickGot(state, now) {
+  if (!quickAt(state, ["go"]) || state.quick.done) { return quickNope(); }
+  var s = cloneState(state);
+  s.quick.done = (s.quick.endAt !== null && now >= s.quick.endAt) ? "up" : "got";
+  s.quick.endAt = null;
+  return { ok: true, state: s };
+}
+
+function quickTimeUp(state, now) {
+  if (!quickAt(state, ["go"]) || state.quick.done || state.quick.endAt === null || now < state.quick.endAt) { return quickNope(); }
+  var s = cloneState(state);
+  s.quick.done = "up";
+  s.quick.endAt = null;
+  return { ok: true, state: s };
+}
+
+/* One tap deals the next challenge, including from the hidden screen. */
+function quickNext(state, rng) {
+  if (!quickAt(state, QUICK_STEPS)) { return quickNope(); }
+  return quickDraw(state, rng);
+}
+
+/* Leaves Quick Play: the setup screen when no party is set up, otherwise the
+   lobby. The no-repeat list is kept for next time. */
+function quickExit(state) {
+  var s = cloneState(state);
+  delete s.quick;
+  if (s.setupDone) {
+    s.tab = "play";
+    s.page = null;
+    s.pageBack = null;
+  }
+  return { ok: true, state: s };
+}
+
+/* Storage cleanup for the quick field. d is the state cleaned so far. */
+function cleanQuick(x, d) {
+  if (!x || typeof x !== "object" || Array.isArray(x) || QUICK_STEPS.indexOf(x.step) < 0) { return null; }
+  if (quickBlocked(d)) { return null; }
+  var q = newQuick(d);
+  if (TIMER_OPTIONS.indexOf(x.len) >= 0) { q.len = x.len; }
+  q.step = x.step;
+  if (q.step === "secret") {
+    if (typeof x.task === "string" && quickDeck(d).indexOf(x.task) >= 0) { q.task = x.task; } else { q.step = "ready"; }
+  }
+  if (q.step === "go") {
+    q.done = QUICK_DONE.indexOf(x.done) >= 0 ? x.done : null;
+    if (!q.done) { q.endAt = toNum(x.endAt, null); }
+  }
+  return q;
 }
 /* A transfer file is local to the family. It never becomes a public link. */
 var MAX_SAVE_BYTES = 250000;
@@ -1583,7 +1727,7 @@ function importGame(text) {
       }
     } catch (e) { wake.lock = null; }
   }
-  function isLiveAnywhere() { return S.step === "live" || S.practice.step === "live"; }
+  function isLiveAnywhere() { return S.step === "live" || S.practice.step === "live" || !!(S.quick && S.quick.endAt !== null); }
   function syncWake() { if (isLiveAnywhere()) { requestWake(); } else { releaseWake(); } }
 
   /* Section: sound (only ever started from a tap handler) */
@@ -1779,6 +1923,7 @@ function importGame(text) {
       "<span class=\"nstar\" aria-hidden=\"true\">" + svg("star") + "</span></div>" +
       "<button type=\"button\" id=\"btn-start-turn\" class=\"btn-start\" data-act=\"start-turn\" aria-label=\"Start " + esc(nm) + "'s turn\">START</button>" +
       (S.tipDone ? "" : "<p id=\"coach-tip\" class=\"coach\">Tap START, then hand the phone to the group.</p>") +
+      (quickBlocked(S) ? "" : "<button type=\"button\" id=\"lobby-quick-play\" class=\"btn-quiet\" data-act=\"quick-play\">Quick Play: no names, no scores</button>") +
       "</section>";
     return { html: h, screen: "lobby" };
   }
@@ -1958,6 +2103,7 @@ function importGame(text) {
     var h = "<section aria-labelledby=\"h-more\">" + tabHead("More", "h-more") +
       "<div class=\"group\">" +
       navRow("more-practice", "practice", "flask", "Practice") +
+      (quickBlocked(S) ? "" : actRow("more-quick-play", "quick-play", "bolt", "Quick Play")) +
       navRow("more-rules", "rules", "book", "How to Play") +
       navRow("more-players", "players", "people", "Players", String(S.roster.length)) +
       navRow("more-tasks", "tasks", "list", "Tasks", String(activeTasks(S).length)) +
@@ -2092,7 +2238,8 @@ function importGame(text) {
     var problem = setupProblem(S);
     var h = "<section id=\"setup\" class=\"setup\" aria-labelledby=\"h-setup\">" +
       "<h1 id=\"h-setup\" class=\"setup-title\" tabindex=\"-1\" data-focus>Set up your party</h1>" +
-      "<p class=\"intro\" style=\"margin:0\">Name the party and add the kids who are playing.</p>" +
+      "<button type=\"button\" id=\"setup-quick-play\" class=\"btn btn-ghost\" data-act=\"quick-play\">Quick Play: no names, no scores</button>" +
+      "<p class=\"intro\" style=\"margin:0\">Or set up your party:</p>" +
       "<div class=\"field\"><label for=\"setup-party-name\">Party name</label>" +
       "<input type=\"text\" id=\"setup-party-name\" class=\"tf\" maxlength=\"" + MAX_PARTY_NAME + "\" value=\"" + esc(S.partyName) + "\" placeholder=\"For example: Weekend Party\" autocomplete=\"off\" spellcheck=\"false\" enterkeyhint=\"next\"></div>" +
       "<div class=\"card\" style=\"margin:0\">" + playersEditorHtml() + "</div>" +
@@ -2204,10 +2351,47 @@ function importGame(text) {
     return { html: h, screen: "settings" };
   }
 
+  /* Quick Play shows a task immediately. The hidden view never contains it. */
+  function renderQuick() {
+    var q = S.quick;
+    var exit = '<button type="button" id="quick-exit" class="btn-quiet" data-act="quick-exit">Exit Quick Play</button>';
+    var next = '<button type="button" id="quick-next" class="btn btn-gold" data-act="quick-next">Another Task</button>';
+    var h = '<section id="quick" class="quick-screen" data-quick-step="' + q.step + '" aria-labelledby="h-quick">';
+    if (q.step === "ready") {
+      h += '<h1 id="h-quick" class="setup-title" tabindex="-1" data-focus>Quick Play</h1>' +
+        '<p class="lead">No tasks ready for Quick Play.</p><p>Add a task without player names or a guest of honor in Tasks, then try again.</p>' + exit + '</section>';
+      return { html: h, screen: "quick" };
+    }
+    if (q.step === "secret") {
+      h += '<p class="quick-label">QUICK PLAY</p><h1 id="h-quick" class="setup-title" tabindex="-1" data-focus>GROUP ONLY</h1>' +
+        '<p class="small">Keep the task hidden from the guesser.</p>' +
+        '<div class="quick-task-card"><p id="quick-task" class="task-text">' + esc(q.task) + '</p></div>' +
+        '<button type="button" id="quick-another" class="btn btn-gold" data-act="quick-another">Another Task</button>' +
+        '<button type="button" id="quick-hide" class="btn btn-ghost" data-act="quick-hide">Hide Task</button>' + exit + '</section>';
+      return { html: h, screen: "quick" };
+    }
+    h += '<p class="quick-label">QUICK PLAY</p><h1 id="h-quick" class="setup-title" tabindex="-1" data-focus>' + (q.done === "up" ? "TIME'S UP!" : q.done === "got" ? "THEY GOT IT!" : "TASK HIDDEN") + '</h1>' +
+      '<p class="lead">Guide the guesser with sounds only.</p><p class="small">No words, pointing or touching the guesser.</p>';
+    if (q.endAt !== null) {
+      var msLeft = Math.max(0, q.endAt - Date.now());
+      h += '<div id="quick-timer">' + liveRing(remainingSeconds(q.endAt, Date.now()), Math.min(1, msLeft / (q.len * 1000)), "seconds") + '</div>';
+    }
+    h += next;
+    if (!q.done) {
+      h += '<button type="button" id="quick-got" class="btn btn-ghost" data-act="quick-got">They Got It</button>';
+      if (q.endAt === null) {
+        h += '<details class="quick-timer-option"><summary>Optional timer: off</summary><button type="button" id="quick-timer-start" class="btn btn-ghost" data-act="quick-timer-start">Start a ' + q.len + ' Second Timer</button></details>';
+      }
+    }
+    h += exit + '</section>';
+    return { html: h, screen: "quick" };
+  }
+
   /* Section: render */
   function updateDock() {
     var dock = $("dock");
-    if (dock) { dock.hidden = !S.setupDone; }
+    /* No dock during setup or Quick Play: Exit Quick Play is the way out. */
+    if (dock) { dock.hidden = !S.setupDone || !!S.quick; }
     ["play", "scores", "more"].forEach(function (t) {
       var b = $("tab-" + t);
       if (!b) { return; }
@@ -2242,6 +2426,7 @@ function importGame(text) {
     if (ui.editIndex !== null && ui.editIndex >= S.roster.length) { ui.editIndex = null; }
     if (ui.taskEdit !== null && activeTasks(S).indexOf(ui.taskEdit) < 0) { ui.taskEdit = null; }
     if (ui.appOpen) { out = renderApp(); }
+    else if (S.quick) { out = renderQuick(); }
     else if (!S.setupDone) { out = renderSetup(); }
     else if (S.page === "settings") { out = renderSettings(); }
     else if (S.page === "players") { out = renderPlayers(); }
@@ -2349,6 +2534,12 @@ function importGame(text) {
   /* away is true when the check comes from the page becoming visible again
      or from page load, as opposed to the regular interval. */
   function tick(away) {
+    var q = S.quick;
+    if (q && q.endAt !== null) {
+      var qNow = Date.now();
+      if (qNow >= q.endAt) { quickTimesUp(); return; }
+      if (!ui.appOpen) { paintCountdown(q.endAt, q.len * 1000, qNow); }
+    }
     if (!S.setupDone) { return; }
     var now = Date.now();
     var gap = lastTickAt === null ? 0 : now - lastTickAt;
@@ -2401,6 +2592,19 @@ function importGame(text) {
       save();
       syncWake();
     }
+  }
+
+  /* Quick Play: a pure step result goes on screen, or nothing happens. */
+  function quickStep(r) {
+    if (!r.ok) { return false; }
+    S = r.state;
+    go();
+    return true;
+  }
+  function quickTimesUp() {
+    if (!quickStep(quickTimeUp(S, Date.now()))) { return; }
+    sfx("buzz", true);
+    announce("Time's up!");
   }
 
   function drawRealTask() {
@@ -3010,7 +3214,42 @@ function importGame(text) {
     "p-finish": function () {
       S.practice = { step: "idle", task: null, endAt: null, len: PRACTICE_SECONDS, success: null };
       go();
-    }
+    },
+    "quick-play": function () {
+      var r = quickStart(S);
+      if (!r.ok) { return; }
+      ui.appOpen = false;
+      resetDrafts();
+      closeOwnTask();
+      quickStep(r);
+    },
+    "quick-show": function () { quickStep(quickShow(S)); },
+    "quick-another": function () {
+      var r = quickAnother(S);
+      if (!r.ok) { return; }
+      S = r.state;
+      save();
+      render();
+      announce("New challenge ready.");
+    },
+    "quick-hide": function () { quickStep(quickHide(S)); },
+    "quick-timer-start": function () {
+      var r = quickTimerStart(S, Date.now());
+      if (!r.ok) { return; }
+      sfx("start");
+      quickStep(r);
+      requestWake();
+    },
+    "quick-got": function () {
+      var r = quickGot(S, Date.now());
+      if (!r.ok) { return; }
+      var got = r.state.quick.done === "got";
+      if (got) { sfx("win"); ui.celebrate = "pwin"; } else { sfx("buzz"); }
+      quickStep(r);
+      announce(got ? "NAILED IT! They got it." : "Time's up!");
+    },
+    "quick-next": function () { quickStep(quickNext(S)); },
+    "quick-exit": function () { quickStep(quickExit(S)); }
   };
 
   function transferMessage(message, failed) {

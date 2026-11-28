@@ -1,5 +1,5 @@
 'use strict';
-const CACHE = 'task-challenge-app-15d7f529291af9cf';
+const CACHE = 'task-challenge-app-84f072ada7717448';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
 const URLs = FILES.map(file => new URL(file, self.registration.scope).href);
 self.addEventListener('install', event => {
