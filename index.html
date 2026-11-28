@@ -425,7 +425,7 @@ fieldset.seg{position:relative}
 .editor h4{margin:0;display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-family:var(--font-display);font-weight:400;font-size:1.1rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
 .editor h4 span{color:var(--pink-2)}
 .hint{margin:0;font-size:.9rem;font-weight:700;color:var(--muted)}
-.quick-screen{display:grid;gap:12px;padding:12px 0}.quick-screen p{margin:0}.quick-label{font-weight:900;letter-spacing:.12em;color:var(--muted)}.quick-task-card{display:flex;align-items:center;min-height:140px;padding:20px;border:3px solid var(--line);border-radius:var(--r-lg);background:var(--card)}.quick-timer-option summary{min-height:44px;padding:10px 0;cursor:pointer;font-weight:800;color:var(--muted)}.quick-screen .setup-title{font-size:clamp(2rem,10vw,2.8rem)}
+.room-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.room-choice{display:flex;align-items:center;gap:6px;min-height:56px;padding:6px;border:2px solid var(--line);border-radius:var(--r-sm);background:var(--card);font-size:.9rem;font-weight:800}.room-choice input{width:44px;height:44px;flex:none;margin:0;accent-color:var(--gold)}.room-actions{position:sticky;top:0;z-index:2;display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:6px 0;background:var(--bg)}.room-section{display:grid;gap:10px}.room-section h2{margin:8px 0 0;font-size:1.15rem}.update-notice{padding:8px;border:2px solid var(--gold);border-radius:var(--r-sm);background:var(--card);font-size:.85rem}.update-notice p{margin:0}.update-notice button{min-height:44px;width:100%;margin-top:6px}.quick-options{display:grid;gap:2px}.quick-screen{display:grid;gap:12px;padding:12px 0}.quick-screen p{margin:0}.quick-label{font-weight:900;letter-spacing:.12em;color:var(--muted)}.quick-task-card{display:flex;align-items:center;min-height:140px;padding:20px;border:3px solid var(--line);border-radius:var(--r-lg);background:var(--card)}.quick-timer-option summary{min-height:44px;padding:10px 0;cursor:pointer;font-weight:800;color:var(--muted)}.quick-screen .setup-title{font-size:clamp(2rem,10vw,2.8rem)}
 .setup{display:flex;flex-direction:column;gap:8px;padding:2px 0 0}
 .setup > .setup-title{font-size:clamp(1.8rem,8vw,2.2rem)}.setup #setup-quick-play{min-height:48px;font-size:1rem;padding:8px;letter-spacing:0;text-transform:none}.setup .card{padding:10px}.setup .btn-xl{min-height:64px}.setup .intro{font-size:1rem}.spts,.hv,.lscore,.pt-num{font-variant-numeric:tabular-nums}
 .scr-win,.scr-miss{gap:6px;padding:12px}.scr-win .bigicon,.scr-miss .bigicon{width:64px;height:64px;font-size:2.5rem}.scr-win .points .pt-num,.scr-miss .points .pt-num{font-size:3rem}
@@ -464,6 +464,7 @@ fieldset.seg{position:relative}
 <div class="shell">
   <div class="app">
     <div id="storage-warn" class="warn" role="status" hidden>This phone is not saving the game. Do not refresh or close this page.</div>
+    <div id="update-notice" class="update-notice" role="status" hidden><p id="update-message">A new version is ready.</p><button type="button" id="apply-update" class="btn btn-ghost btn-sm" data-act="app-update">Update Now</button></div>
     <main id="view" class="view" tabindex="-1"></main>
     <nav class="dock" id="dock" aria-label="Main" hidden>
       <button type="button" class="dtab" id="tab-play" data-act="tab" data-tab="play"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"/><path d="M10 8l6 4-6 4z" fill="currentColor"/></svg><span>Play</span></button>
@@ -1032,6 +1033,8 @@ function resetGame(state) {
   d.tipDone = state.tipDone === true;
   d.customTasks = customList(state).slice();
   d.hiddenTasks = hiddenList(state).slice();
+  if (state.roomSetup) { d.roomSetup = cleanRoomSetup(state.roomSetup); }
+  if (Array.isArray(state.casualUsed)) { d.casualUsed = state.casualUsed.slice(); }
   return d;
 }
 
@@ -1042,6 +1045,8 @@ function newParty(state) {
   d.sound = state.sound !== false;
   d.customTasks = customList(state).slice();
   d.hiddenTasks = hiddenList(state).slice();
+  if (state.roomSetup) { d.roomSetup = cleanRoomSetup(state.roomSetup); }
+  if (Array.isArray(state.casualUsed)) { d.casualUsed = state.casualUsed.slice(); }
   return d;
 }
 
@@ -1367,6 +1372,8 @@ function sanitizeState(raw) {
   if (d.step === "select" || d.step === "out" || d.step === "result") { d.task = null; }
   if (d.step !== "live") { d.endAt = null; }
   d.queuedNext = turnSteps.indexOf(d.step) >= 0 ? toInt(raw.queuedNext, 0, n - 1, null) : null;
+  if (raw.roomSetup && typeof raw.roomSetup === "object" && !Array.isArray(raw.roomSetup)) { d.roomSetup = cleanRoomSetup(raw.roomSetup); }
+  if (Array.isArray(raw.casualUsed)) { d.casualUsed = toStrList(raw.casualUsed, casualDeck(d).map(function (m) { return m.id; })); }
   /* Quick Play fields are added only when the save has them, so a save
      from before Quick Play loads exactly as it did. */
   if (Array.isArray(raw.quickUsed)) { d.quickUsed = toStrList(raw.quickUsed, quickDeck(d)); }
@@ -1420,6 +1427,143 @@ function quickDeck(state) {
   });
 }
 
+/* Casual missions have permanent IDs separate from the original party deck. */
+var ROOM_OBJECTS = [
+  { id: "cup", label: "2 empty plastic or paper cups" },
+  { id: "paper", label: "2 sheets of paper" },
+  { id: "napkin", label: "2 paper napkins" },
+  { id: "pillow", label: "A pillow" },
+  { id: "ball", label: "A soft ball" },
+  { id: "spoon", label: "A spoon" },
+  { id: "book", label: "A closed book" },
+  { id: "blanket", label: "A blanket" },
+  { id: "hat", label: "A shared hat, with its owner's OK" }
+];
+var ROOM_LOCATIONS = [
+  { id: "table", label: "Clear table space" },
+  { id: "chair", label: "An empty sturdy chair" },
+  { id: "sofa", label: "Space for two people on a sofa" },
+  { id: "floor", label: "A clear floor spot" },
+  { id: "doorway", label: "An open doorway" },
+  { id: "shelf", label: "A low, reachable shelf" }
+];
+var CASUAL_MISSIONS = [
+  {"id": "people-middle-reverse", "text": "Stand between two people, turn your back to the group, and point at both people at once.", "objects": [], "locations": []},
+  {"id": "people-bunny-swap", "text": "Stand behind someone and make bunny ears above their head. Swap places so they make yours.", "objects": [], "locations": []},
+  {"id": "people-face-frame", "text": "Get two people facing each other. Step between them, face the group, and cross your arms.", "objects": [], "locations": []},
+  {"id": "people-height-line", "text": "Line up three people from shortest to tallest, then stand at the tall end and salute the group.", "objects": [], "locations": []},
+  {"id": "people-double-point", "text": "Stand beside someone. Point at each other with one hand and salute the group with the other.", "objects": [], "locations": []},
+  {"id": "people-center-point", "text": "Get two people beside you. All three point at the person in the middle and freeze.", "objects": [], "locations": []},
+  {"id": "people-three-fingers", "text": "Face someone and each hold up three fingers. Turn to face away from each other without lowering your hands.", "objects": [], "locations": []},
+  {"id": "people-wings", "text": "Get two people behind you in a line. Everyone faces the same way and holds both arms out like wings.", "objects": [], "locations": []},
+  {"id": "pillow-chair-lap", "text": "Put the pillow on the chair, sit down with it on your lap, then point at two different people.", "objects": ["pillow"], "locations": ["chair"]},
+  {"id": "pillow-sofa-between", "text": "Sit beside someone on the sofa. Put the pillow between you, then both point at the pillow.", "objects": ["pillow"], "locations": ["sofa"]},
+  {"id": "book-sofa-audience", "text": "Sit in the middle of the sofa, open the book upside down, and hold it so two people can see it.", "objects": ["book"], "locations": ["sofa"]},
+  {"id": "cup-chair-crown", "text": "Put the empty cup upside down on your head, sit in the chair, and hold both thumbs up.", "objects": ["cup"], "locations": ["chair"]},
+  {"id": "cup-napkin-serve", "text": "Fold the napkin, put the empty cup on it, and carry both to someone. Hand over the cup and napkin together.", "objects": ["cup", "napkin"], "locations": []},
+  {"id": "paper-cup-table", "text": "Fold the paper in half, put it under the cup on the table, then point at someone and take a bow.", "objects": ["paper", "cup"], "locations": ["table"]},
+  {"id": "spoon-cup-chair", "text": "Put the spoon in the empty cup, carry it to the chair, then sit with the cup on your lap.", "objects": ["spoon", "cup"], "locations": ["chair"]},
+  {"id": "blanket-sofa-pair", "text": "Spread the blanket across the sofa, sit at one end, and get someone to sit at the other end.", "objects": ["blanket"], "locations": ["sofa"]},
+  {"id": "ball-chair-under", "text": "Put the soft ball under the chair, sit in the chair, and rest both hands on your head.", "objects": ["ball"], "locations": ["chair", "floor"]},
+  {"id": "cup-doorway-gift", "text": "Carry the empty cup to the doorway, turn it upside down, and hand it to someone while it is still upside down.", "objects": ["cup"], "locations": ["doorway"]},
+  {"id": "paper-doorway-sign", "text": "Fold the paper in half, hold it above your head in the doorway, then turn to face the room.", "objects": ["paper"], "locations": ["doorway"]},
+  {"id": "book-cup-shelf", "text": "Put the book on the low shelf, place the cup beside it, and point at the book with both hands.", "objects": ["book", "cup"], "locations": ["shelf"]},
+  {"id": "hat-chair-pillow", "text": "Put on the shared hat, sit in the chair, and rest the pillow on your lap.", "objects": ["hat", "pillow"], "locations": ["chair"]},
+  {"id": "hat-sofa-pair", "text": "Put on the shared hat, sit beside someone on the sofa, then both point at the hat.", "objects": ["hat"], "locations": ["sofa"]},
+  {"id": "napkin-bookmark", "text": "Fold the napkin, use it as a bookmark, then hand the closed book to someone.", "objects": ["napkin", "book"], "locations": []},
+  {"id": "paper-fan-two", "text": "Fold the paper into a fan, fan one person, then fan a second person.", "objects": ["paper"], "locations": []},
+  {"id": "spoon-book-chair", "text": "Sit in the chair, open the book on your lap, and hold the spoon upright in front of your mouth like a microphone.", "objects": ["spoon", "book"], "locations": ["chair"]},
+  {"id": "pillow-table-chair", "text": "Place the pillow under the table, sit in the chair, and point down at the pillow with both hands.", "objects": ["pillow"], "locations": ["table", "chair", "floor"]}
+];
+function roomLabel(value) {
+  if (typeof value !== "string") { return ""; }
+  return Array.from(value.replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/[\u2013\u2014]/g, "-").replace(/\u2026|\.{3}/g, ".").replace(/\s+/g, " ").trim()).slice(0, 32).join("");
+}
+function cleanRoomSetup(raw) {
+  raw = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+  return {
+    objects: toStrList(raw.objects, ROOM_OBJECTS.map(function (x) { return x.id; })),
+    locations: toStrList(raw.locations, ROOM_LOCATIONS.map(function (x) { return x.id; })),
+    customObject: roomLabel(raw.customObject),
+    customPlace: roomLabel(raw.customPlace)
+  };
+}
+function casualNameFree(text, state) {
+  if (/\{guest\}/i.test(text)) { return false; }
+  return !(state.roster || []).some(function (name) {
+    var pattern = new RegExp("(^|[^\\p{L}\\p{N}])" + name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "([^\\p{L}\\p{N}]|$)", "iu");
+    return pattern.test(text);
+  });
+}
+function familyTaskId(text) {
+  return "family." + Array.from(text).map(function (c) { return c.codePointAt(0).toString(16); }).join(".");
+}
+function casualDeck(state) {
+  var room = cleanRoomSetup(state.roomSetup);
+  var deck = CASUAL_MISSIONS.filter(function (m) {
+    return m.objects.every(function (id) { return room.objects.indexOf(id) >= 0; }) && m.locations.every(function (id) { return room.locations.indexOf(id) >= 0; });
+  }).map(function (m) { return { id: m.id, text: m.text, objects: m.objects.slice(), locations: m.locations.slice(), kind: "curated" }; });
+  if (room.customObject && room.customPlace) {
+    deck.push({ id: "room.custom.both", text: "Point to " + room.customObject + ", then toward " + room.customPlace + ". Face the group and hold both hands behind your back.", objects: ["customObject"], locations: ["customPlace"], kind: "custom-room" });
+  } else if (room.customObject) {
+    deck.push({ id: "room.custom.object", text: "Point to " + room.customObject + ", put your other hand on your head, then turn to face the group.", objects: ["customObject"], locations: [], kind: "custom-room" });
+  } else if (room.customPlace) {
+    deck.push({ id: "room.custom.place", text: "Point toward " + room.customPlace + ", turn your back to the group, then hold both arms out at shoulder height.", objects: [], locations: ["customPlace"], kind: "custom-room" });
+  }
+  customList(state).forEach(function (text) {
+    deck.push({ id: familyTaskId(text), text: text, objects: [], locations: [], kind: "family" });
+  });
+  var seenText = Object.create(null);
+  return deck.filter(function (m) {
+    var key = m.text.replace(/\s+/g, " ").trim().toLowerCase();
+    if (!casualNameFree(m.text, state) || seenText[key]) { return false; }
+    seenText[key] = true;
+    return true;
+  });
+}
+function casualDraw(state, rng, preferRoom) {
+  var s = cloneState(state);
+  var deck = casualDeck(s);
+  if (!deck.length) { return { ok: false, error: "No tasks are ready. Check your room choices." }; }
+  var ids = deck.map(function (m) { return m.id; });
+  var used = toStrList(s.casualUsed, ids);
+  var drawRng = rng;
+  if (preferRoom) {
+    var pool = ids.filter(function (id) { return used.indexOf(id) < 0; });
+    if (!pool.length) { pool = ids.filter(function (id) { return id !== used[used.length - 1]; }); }
+    if (!pool.length) { pool = ids.slice(); }
+    var roomChoices = deck.filter(function (m) { return pool.indexOf(m.id) >= 0 && (m.objects.length || m.locations.length); });
+    if (roomChoices.length) {
+      var roomRoll = Number((rng || Math.random)());
+      if (!isFinite(roomRoll)) { roomRoll = 0; }
+      var choice = roomChoices[Math.max(0, Math.min(roomChoices.length - 1, Math.floor(roomRoll * roomChoices.length)))];
+      drawRng = function () { return (pool.indexOf(choice.id) + 0.5) / pool.length; };
+    }
+  }
+  var draw = drawFromDeck(ids, used, drawRng);
+  var mission = deck.filter(function (m) { return m.id === draw.item; })[0];
+  var len = s.quick && TIMER_OPTIONS.indexOf(s.quick.len) >= 0 ? s.quick.len : s.defaultTimer;
+  s.casualUsed = draw.used;
+  s.quick = { step: "secret", task: mission.text, endAt: null, len: len, done: null, bank: "casual-v1", taskId: mission.id };
+  return { ok: true, state: s };
+}
+function casualStart(state, rng) {
+  var why = quickBlocked(state);
+  if (why) { return { ok: false, error: why }; }
+  return casualDraw(state, rng);
+}
+function shouldOpenCasual(state) {
+  return !state.quick && !quickBlocked(state) && state.page === null && state.tab === "play" && state.step === "select" && (state.setupDone || !setupHasEntries(state));
+}
+function saveRoomSetup(state, raw, rng) {
+  if (quickBlocked(state) || (state.quick && state.quick.endAt !== null)) { return { ok: false, error: "Finish the running round before changing the room." }; }
+  var room = cleanRoomSetup(raw);
+  if (!casualNameFree(room.customObject, state) || !casualNameFree(room.customPlace, state)) { return { ok: false, error: "Use an object or place label without a player's name." }; }
+  var s = cloneState(state);
+  s.roomSetup = room;
+  return casualDraw(s, rng, true);
+}
+
 function newQuick(state) {
   var len = TIMER_OPTIONS.indexOf(state.defaultTimer) >= 0 ? state.defaultTimer : DEFAULT_TIMER;
   return { step: "ready", task: null, endAt: null, len: len, done: null };
@@ -1449,6 +1593,7 @@ function quickStart(state, rng) {
 }
 
 function quickDraw(state, rng) {
+  if (state.quick && state.quick.bank === "casual-v1") { return casualDraw(state, rng); }
   var s = cloneState(state);
   var deck = quickDeck(s);
   if (!deck.length) { s.quick = newQuick(s); return { ok: true, state: s }; }
@@ -1475,6 +1620,7 @@ function quickHide(state) {
   if (!quickAt(state, ["secret"])) { return quickNope(); }
   var s = cloneState(state);
   s.quick = { step: "go", task: null, endAt: null, len: s.quick.len, done: null };
+  if (state.quick.bank === "casual-v1") { s.quick.bank = "casual-v1"; s.quick.taskId = state.quick.taskId; }
   return { ok: true, state: s };
 }
 
@@ -1529,8 +1675,17 @@ function cleanQuick(x, d) {
   var q = newQuick(d);
   if (TIMER_OPTIONS.indexOf(x.len) >= 0) { q.len = x.len; }
   q.step = x.step;
+  if (x.bank === "casual-v1") {
+    var mission = casualDeck(d).filter(function (m) { return m.id === x.taskId; })[0];
+    if (!mission) { return null; }
+    q.bank = "casual-v1";
+    q.taskId = mission.id;
+    if (q.step === "secret") { q.task = mission.text; }
+  }
   if (q.step === "secret") {
-    if (typeof x.task === "string" && quickDeck(d).indexOf(x.task) >= 0) { q.task = x.task; } else { q.step = "ready"; }
+    if (q.bank !== "casual-v1") {
+      if (typeof x.task === "string" && quickDeck(d).indexOf(x.task) >= 0) { q.task = x.task; } else { q.step = "ready"; }
+    }
   }
   if (q.step === "go") {
     q.done = QUICK_DONE.indexOf(x.done) >= 0 ? x.done : null;
@@ -1577,8 +1732,12 @@ function importGame(text) {
   var KEY = "taskChallenge.v2";
   var CIRC = 301.593;
   var ui = {
+    roomOpen: false,
+    roomDraft: null,
+    roomError: "",
     appOpen: false,
     transferText: "",
+    transferDirty: false,
     transferMessage: "",
     transferError: false,
     importUndo: null,
@@ -1620,6 +1779,8 @@ function importGame(text) {
   var roundTimer = null;
   var installPrompt = null;
   var offlineReady = false;
+  var waitingWorker = null;
+  var applyingUpdate = false;
 
   function $(id) { return document.getElementById(id); }
 
@@ -1656,6 +1817,11 @@ function importGame(text) {
 
   function save() {
     try { window.localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { markStorageBad(); }
+  }
+
+  if (shouldOpenCasual(S)) {
+    var firstCasual = casualStart(S);
+    if (firstCasual.ok) { S = firstCasual.state; save(); }
   }
 
   function esc(s) {
@@ -2351,27 +2517,51 @@ function importGame(text) {
     return { html: h, screen: "settings" };
   }
 
-  /* Quick Play shows a task immediately. The hidden view never contains it. */
+  function renderRoom() {
+    var room = ui.roomDraft || cleanRoomSetup(S.roomSetup);
+    function choices(options, key, name) {
+      return '<div class="room-grid">' + options.map(function (item) {
+        return '<label class="room-choice" for="room-' + item.id + '"><input type="checkbox" id="room-' + item.id + '" name="' + name + '" value="' + item.id + '"' + (room[key].indexOf(item.id) >= 0 ? ' checked' : '') + '><span>' + item.label + '</span></label>';
+      }).join('') + '</div>';
+    }
+    var h = '<section id="room-setup" class="room-section" aria-labelledby="h-room"><h1 id="h-room" class="setup-title" tabindex="-1" data-focus>What is in the room?</h1>' +
+      '<p class="intro">Optional. Choose safe shared items and clear places the group can use. Nothing leaves this device.</p>' +
+      '<div class="room-actions"><button type="button" class="btn btn-gold btn-sm" data-act="room-save">Use This Room</button><button type="button" class="btn btn-ghost btn-sm" data-act="room-cancel">Cancel</button></div>' +
+      (ui.roomError ? '<p class="perr" role="alert">' + esc(ui.roomError) + '</p>' : '') +
+      '<h2>Objects</h2>' + choices(ROOM_OBJECTS, 'objects', 'room-object') +
+      '<h2>Places</h2>' + choices(ROOM_LOCATIONS, 'locations', 'room-location') +
+      '<p class="hint">Keep paths clear. Choose only places you can reach while standing on the floor. Leave glass, hot items and personal belongings out.</p>' +
+      '<label class="field" for="room-custom-object">Another shared object, optional<input type="text" class="tf" id="room-custom-object" maxlength="32" value="' + esc(room.customObject) + '" placeholder="For example: wall clock" autocomplete="off"></label>' +
+      '<label class="field" for="room-custom-place">Another visible place, optional<input type="text" class="tf" id="room-custom-place" maxlength="32" value="' + esc(room.customPlace) + '" placeholder="For example: fireplace mantel" autocomplete="off"></label>' +
+      '<p class="hint">Tasks point toward these extra labels. They never ask anyone to climb or move them. Leave everything blank for tasks with no props.</p></section>';
+    return { html: h, screen: "room" };
+  }
+
+  /* Casual play is immediate. The hidden view never contains the task text. */
   function renderQuick() {
     var q = S.quick;
-    var exit = '<button type="button" id="quick-exit" class="btn-quiet" data-act="quick-exit">Exit Quick Play</button>';
-    var next = '<button type="button" id="quick-next" class="btn btn-gold" data-act="quick-next">Another Task</button>';
+    var busy = q.endAt !== null;
+    var options = '<div class="quick-options"><button type="button" id="room-open" class="btn-quiet" data-act="room-open"' + (busy ? ' disabled' : '') + '>What is in the room?</button>' +
+      '<button type="button" id="competitive-open" class="btn-quiet" data-act="competitive-open"' + (busy ? ' disabled' : '') + '>Play with points</button>' +
+      '<button type="button" class="btn-quiet" data-act="app-open">App and Saved Games</button></div>';
+    var next = '<button type="button" id="quick-next" class="btn btn-gold" data-act="quick-next">Next Task</button>';
     var h = '<section id="quick" class="quick-screen" data-quick-step="' + q.step + '" aria-labelledby="h-quick">';
     if (q.step === "ready") {
-      h += '<h1 id="h-quick" class="setup-title" tabindex="-1" data-focus>Quick Play</h1>' +
-        '<p class="lead">No tasks ready for Quick Play.</p><p>Add a task without player names or a guest of honor in Tasks, then try again.</p>' + exit + '</section>';
+      h += '<h1 id="h-quick" class="setup-title" tabindex="-1" data-focus>Ready to play?</h1><p class="lead">Get a task with no names or points.</p>' + next + options + '</section>';
       return { html: h, screen: "quick" };
     }
     if (q.step === "secret") {
-      h += '<p class="quick-label">QUICK PLAY</p><h1 id="h-quick" class="setup-title" tabindex="-1" data-focus>GROUP ONLY</h1>' +
-        '<p class="small">Keep the task hidden from the guesser.</p>' +
-        '<div class="quick-task-card"><p id="quick-task" class="task-text">' + esc(q.task) + '</p></div>' +
-        '<button type="button" id="quick-another" class="btn btn-gold" data-act="quick-another">Another Task</button>' +
-        '<button type="button" id="quick-hide" class="btn btn-ghost" data-act="quick-hide">Hide Task</button>' + exit + '</section>';
+      var card = q.bank === "casual-v1" ? casualDeck(S).filter(function (m) { return m.id === q.taskId; })[0] : null;
+      var source = card && card.kind === "family" ? "Your task" : card && (card.objects.length || card.locations.length) ? "For your room" : q.bank === "casual-v1" ? "No props needed" : "Your saved task";
+      h += '<p class="quick-label">TASK CHALLENGE</p><h1 id="h-quick" class="setup-title" tabindex="-1" data-focus>GROUP ONLY</h1>' +
+        '<p class="small">One guesser leaves the room. Choose willing helpers. Guide the guesser with sounds only.</p>' +
+        '<div class="quick-task-card"><p id="quick-task" class="task-text">' + esc(q.task) + '</p></div><p id="quick-source" class="hint">' + source + '</p>' +
+        '<button type="button" id="quick-another" class="btn btn-gold" data-act="quick-another">Next Task</button>' +
+        '<button type="button" id="quick-hide" class="btn btn-ghost" data-act="quick-hide">Hide Task</button>' + options + '</section>';
       return { html: h, screen: "quick" };
     }
-    h += '<p class="quick-label">QUICK PLAY</p><h1 id="h-quick" class="setup-title" tabindex="-1" data-focus>' + (q.done === "up" ? "TIME'S UP!" : q.done === "got" ? "THEY GOT IT!" : "TASK HIDDEN") + '</h1>' +
-      '<p class="lead">Guide the guesser with sounds only.</p><p class="small">No words, pointing or touching the guesser.</p>';
+    h += '<p class="quick-label">TASK CHALLENGE</p><h1 id="h-quick" class="setup-title" tabindex="-1" data-focus>' + (q.done === "up" ? "TIME'S UP!" : q.done === "got" ? "THEY GOT IT!" : "TASK HIDDEN") + '</h1>' +
+      '<p class="lead">Guide the guesser with sounds only.</p><p class="small">No words, pointing or touching the guesser. Willing helpers join when the task asks.</p>';
     if (q.endAt !== null) {
       var msLeft = Math.max(0, q.endAt - Date.now());
       h += '<div id="quick-timer">' + liveRing(remainingSeconds(q.endAt, Date.now()), Math.min(1, msLeft / (q.len * 1000)), "seconds") + '</div>';
@@ -2383,7 +2573,7 @@ function importGame(text) {
         h += '<details class="quick-timer-option"><summary>Optional timer: off</summary><button type="button" id="quick-timer-start" class="btn btn-ghost" data-act="quick-timer-start">Start a ' + q.len + ' Second Timer</button></details>';
       }
     }
-    h += exit + '</section>';
+    h += options + '</section>';
     return { html: h, screen: "quick" };
   }
 
@@ -2425,7 +2615,8 @@ function importGame(text) {
     ui.skipCapture = false;
     if (ui.editIndex !== null && ui.editIndex >= S.roster.length) { ui.editIndex = null; }
     if (ui.taskEdit !== null && activeTasks(S).indexOf(ui.taskEdit) < 0) { ui.taskEdit = null; }
-    if (ui.appOpen) { out = renderApp(); }
+    if (ui.roomOpen) { out = renderRoom(); }
+    else if (ui.appOpen) { out = renderApp(); }
     else if (S.quick) { out = renderQuick(); }
     else if (!S.setupDone) { out = renderSetup(); }
     else if (S.page === "settings") { out = renderSettings(); }
@@ -2482,6 +2673,7 @@ function importGame(text) {
     syncWake();
     syncBonusTimer();
     syncRoundTimer();
+    syncUpdateNotice();
   }
 
   function go() { ui.moveFocus = true; ui.resetScroll = true; save(); render(); }
@@ -2672,6 +2864,7 @@ function importGame(text) {
     $("sheet-body").textContent = cfg.body;
     $("sheet-confirm").textContent = cfg.label;
     $("sheet").hidden = false;
+    syncUpdateNotice();
     try { $("sheet-cancel").focus(); } catch (e) { /* ignore */ }
   }
   function closeSheet() {
@@ -2679,6 +2872,7 @@ function importGame(text) {
     var opener = ui.confirmOpener;
     ui.confirm = null;
     ui.confirmOpener = null;
+    syncUpdateNotice();
     if (opener) {
       var el = $(opener);
       if (el && !el.disabled) { try { el.focus({ preventScroll: true }); } catch (e) { /* ignore */ } }
@@ -2842,6 +3036,31 @@ function importGame(text) {
   }
 
   var ACTIONS = {
+    "competitive-open": function () {
+      if (isLiveAnywhere()) { return; }
+      ui.roomOpen = false;
+      ui.appOpen = false;
+      quickStep(quickExit(S));
+    },
+    "room-open": function () {
+      if (isLiveAnywhere()) { return; }
+      ui.roomDraft = cleanRoomSetup(S.roomSetup);
+      ui.roomError = "";
+      ui.roomOpen = true;
+      ui.moveFocus = true;
+      ui.resetScroll = true;
+      render();
+    },
+    "room-cancel": function () { ui.roomOpen = false; ui.roomDraft = null; ui.roomError = ""; ui.resetScroll = true; render(); },
+    "room-save": function () {
+      var result = saveRoomSetup(S, ui.roomDraft);
+      if (!result.ok) { ui.roomError = result.error; render(); return; }
+      ui.roomOpen = false;
+      ui.roomDraft = null;
+      ui.roomError = "";
+      quickStep(result);
+    },
+    "app-update": function () { applyWaitingUpdate(); },
     "tab": function (t) { setTab(t.getAttribute("data-tab")); },
     "nav": function (t) { openPage(t.getAttribute("data-page")); },
     "back": function () { goBack(); },
@@ -3151,9 +3370,9 @@ function importGame(text) {
       promptEvent.prompt();
       promptEvent.userChoice.then(function () { if (ui.appOpen) { render(); } });
     },
-    "save-show": function () { ui.transferText = exportGame(S); transferMessage("Save text is ready. Copy it or save a file, then load it in the new app.", false); },
+    "save-show": function () { ui.transferText = exportGame(S); ui.transferDirty = false; transferMessage("Save text is ready. Copy it or save a file, then load it in the new app.", false); },
     "save-copy": function () {
-      if (!ui.transferText) { ui.transferText = exportGame(S); }
+      if (!ui.transferText) { ui.transferText = exportGame(S); ui.transferDirty = false; }
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(ui.transferText).then(function () { transferMessage("Save text copied. Keep it private.", false); }, function () { transferMessage("Select the save text and copy it using your phone's menu.", false); });
       } else { transferMessage("Select the save text and copy it using your phone's menu.", false); }
@@ -3170,7 +3389,7 @@ function importGame(text) {
         link.remove();
         setTimeout(function () { URL.revokeObjectURL(address); }, 30000);
         transferMessage("Save copy prepared. Keep the downloaded file private. If no file appeared, use Show Save Text.", false);
-      } catch (e) { ui.transferText = exportGame(S); transferMessage("Use the save text below to keep a copy.", false); }
+      } catch (e) { ui.transferText = exportGame(S); ui.transferDirty = false; transferMessage("Use the save text below to keep a copy.", false); }
     },
     "save-import": function () { offerImport(ui.transferText); },
     "save-undo": function () {
@@ -3216,7 +3435,7 @@ function importGame(text) {
       go();
     },
     "quick-play": function () {
-      var r = quickStart(S);
+      var r = casualStart(S);
       if (!r.ok) { return; }
       ui.appOpen = false;
       resetDrafts();
@@ -3225,7 +3444,7 @@ function importGame(text) {
     },
     "quick-show": function () { quickStep(quickShow(S)); },
     "quick-another": function () {
-      var r = quickAnother(S);
+      var r = S.quick && S.quick.bank === "casual-v1" ? quickAnother(S) : casualStart(S);
       if (!r.ok) { return; }
       S = r.state;
       save();
@@ -3248,7 +3467,7 @@ function importGame(text) {
       quickStep(r);
       announce(got ? "NAILED IT! They got it." : "Time's up!");
     },
-    "quick-next": function () { quickStep(quickNext(S)); },
+    "quick-next": function () { quickStep(S.quick && S.quick.bank === "casual-v1" ? quickNext(S) : casualStart(S)); },
     "quick-exit": function () { quickStep(quickExit(S)); }
   };
 
@@ -3264,6 +3483,7 @@ function importGame(text) {
     openConfirm({ title: "Load this saved game?", body: "This replaces the game on this browser. Save a copy first if you want to keep both. You can undo this import until you close the page.", label: "Load Saved Game", run: function () {
       ui.importUndo = JSON.parse(JSON.stringify(S));
       S = result.state;
+      ui.transferDirty = false;
       resetDrafts();
       save();
       tick(true);
@@ -3285,12 +3505,17 @@ function importGame(text) {
   document.addEventListener("change", function (e) {
     var t = e.target;
     if (!t) { return; }
-    if (t.id === "save-file") {
+    if (t.name === "room-object" || t.name === "room-location") {
+      if (!ui.roomDraft) { return; }
+      var field = t.name === "room-object" ? "objects" : "locations";
+      ui.roomDraft[field] = ui.roomDraft[field].filter(function (id) { return id !== t.value; });
+      if (t.checked) { ui.roomDraft[field].push(t.value); }
+    } else if (t.id === "save-file") {
       var f = t.files && t.files[0];
       if (!f) { return; }
       if (f.size > MAX_SAVE_BYTES) { transferMessage("Choose a Task Challenge save smaller than 250 KB.", true); return; }
       var reader = new FileReader();
-      reader.onload = function () { ui.transferText = String(reader.result); offerImport(ui.transferText); };
+      reader.onload = function () { ui.transferText = String(reader.result); ui.transferDirty = !!ui.transferText.trim(); offerImport(ui.transferText); syncUpdateNotice(); };
       reader.onerror = function () { transferMessage("That file could not be read. Your current game has not changed.", true); };
       reader.readAsText(f);
     } else if (t.name === "timer") {
@@ -3311,7 +3536,9 @@ function importGame(text) {
   document.addEventListener("input", function (e) {
     var t = e.target;
     if (!t || typeof t.value !== "string") { return; }
-    if (t.id === "save-text") { ui.transferText = t.value; }
+    if (t.id === "room-custom-object" && ui.roomDraft) { ui.roomDraft.customObject = t.value; }
+    else if (t.id === "room-custom-place" && ui.roomDraft) { ui.roomDraft.customPlace = t.value; }
+    else if (t.id === "save-text") { ui.transferText = t.value; ui.transferDirty = !!t.value.trim(); }
     else if (t.id === "setup-party-name") {
       S.partyName = t.value;
       save();
@@ -3329,6 +3556,7 @@ function importGame(text) {
     } else if (t.id === "own-task-text") {
       ui.ownText = t.value;
     }
+    syncUpdateNotice();
   });
 
   document.addEventListener("keydown", function (e) {
@@ -3409,9 +3637,56 @@ function importGame(text) {
   syncRoundTimer();
   window.addEventListener("beforeinstallprompt", function (e) { e.preventDefault(); installPrompt = e; var b = $("install-app"); if (b) { b.hidden = false; } });
   window.addEventListener("appinstalled", function () { installPrompt = null; });
+  function updateBlockReason() {
+    if (!store.ok) { return "Save a copy first. This browser is not saving your game."; }
+    if (isLiveAnywhere() || quickBlocked(S)) { return "A new version is ready. Finish the round before updating."; }
+    if (ui.transferDirty) { return "A new version is ready. Load or clear your pasted save text before updating."; }
+    if (ui.roomOpen || ui.confirm || ui.editIndex !== null || ui.taskEdit !== null || ui.ownOpen || ui.newName || ui.taskNew || (ui.partyDraft !== null && ui.partyDraft !== S.partyName)) { return "A new version is ready. Save or cancel your edits before updating."; }
+    return "A new version is ready. Your saved game stays on this device.";
+  }
+  function canApplyUpdate() {
+    return store.ok && !isLiveAnywhere() && !quickBlocked(S) && !ui.roomOpen && !ui.confirm && !ui.transferDirty && ui.editIndex === null && ui.taskEdit === null && !ui.ownOpen && !ui.newName && !ui.taskNew && (ui.partyDraft === null || ui.partyDraft === S.partyName);
+  }
+  function syncUpdateNotice() {
+    var notice = $("update-notice");
+    if (!notice) { return; }
+    notice.hidden = !waitingWorker;
+    if (!waitingWorker) { return; }
+    $("update-message").textContent = updateBlockReason();
+    $("apply-update").disabled = applyingUpdate || !canApplyUpdate();
+    $("apply-update").textContent = applyingUpdate ? "Updating" : "Update Now";
+  }
+  function applyWaitingUpdate() {
+    if (!waitingWorker || !canApplyUpdate() || applyingUpdate) { syncUpdateNotice(); return; }
+    if (!store.ok) { syncUpdateNotice(); return; }
+    applyingUpdate = true;
+    syncUpdateNotice();
+    var worker = waitingWorker;
+    var reloadThisWindow = function () {
+      if (worker.state === "activated") { window.location.reload(); }
+      else if (worker.state === "redundant") { applyingUpdate = false; waitingWorker = null; syncUpdateNotice(); }
+    };
+    worker.addEventListener("statechange", reloadThisWindow);
+    worker.postMessage({ type: "APPLY_UPDATE" });
+    reloadThisWindow();
+  }
+  function watchUpdate(registration) {
+    if (registration.waiting) { waitingWorker = registration.waiting; syncUpdateNotice(); }
+    registration.addEventListener("updatefound", function () {
+      var installing = registration.installing;
+      if (!installing) { return; }
+      installing.addEventListener("statechange", function () {
+        if (installing.state === "installed" && navigator.serviceWorker.controller) {
+          waitingWorker = registration.waiting || installing;
+          syncUpdateNotice();
+        }
+      });
+    });
+  }
   /* Artifact builds remove data-pwa tags. No worker runs inside their frame. */
   if (window.top === window && document.querySelector("link[rel=manifest][data-pwa]") && "serviceWorker" in navigator && window.isSecureContext) {
-    navigator.serviceWorker.register("./sw.js").then(function () {
+    navigator.serviceWorker.register("./sw.js").then(function (registration) {
+      watchUpdate(registration);
       return navigator.serviceWorker.ready;
     }).then(function () {
       offlineReady = true;
