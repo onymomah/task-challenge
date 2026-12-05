@@ -2597,6 +2597,9 @@ function importGame(text) {
     });
   }
   function renderRoomScanner(room) {
+    function targetChoice(target) {
+      return '<label class="room-choice" for="scan-target-' + target.id + '"><input type="checkbox" id="scan-target-' + target.id + '" name="scan-target" value="' + target.id + '"' + ((room.scanTargets || []).indexOf(target.id) >= 0 ? ' checked' : '') + '><span>' + target.label + '</span></label>';
+    }
     var available = window.top === window && document.querySelector('meta[name="task-challenge-build"][content="public"]');
     var h = '<section class="room-scanner" aria-labelledby="h-room-scan"><h2 id="h-room-scan">Scan the Room</h2>';
     if (available) {
@@ -2610,9 +2613,13 @@ function importGame(text) {
       h += '<div id="room-scan-results"><p class="small">You decide what is safe and available. A photo cannot confirm material, quantity, free space or permission to use an item.</p><div class="room-grid">';
       ids.forEach(function (id) {
         var target = ROOM_SCAN_TARGETS.filter(function (item) { return item.id === id; })[0];
-        h += '<label class="room-choice" for="scan-target-' + id + '"><input type="checkbox" id="scan-target-' + id + '" name="scan-target" value="' + id + '"' + ((room.scanTargets || []).indexOf(id) >= 0 ? ' checked' : '') + '><span>' + target.label + '</span></label>';
+        h += targetChoice(target);
       });
       h += '</div></div>';
+    }
+    var missed = ROOM_SCAN_TARGETS.filter(function (target) { return ids.indexOf(target.id) < 0; });
+    if (missed.length) {
+      h += '<details id="room-scan-manual" class="quick-timer-option"><summary>Add an item the scan missed</summary><p class="small">Choose only descriptions that are true in your room.</p><div class="room-grid">' + missed.map(targetChoice).join('') + '</div></details>';
     }
     return h + '</section>';
   }

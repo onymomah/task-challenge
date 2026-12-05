@@ -4,10 +4,42 @@
   var MAX_BYTES = 20 * 1024 * 1024;
   var MAX_PIXELS = 50000000;
   var EDGE = 1280;
+  function exifOrientation(bytes, start, end) {
+    var v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    if (start + 6 <= end && v.getUint32(start) === 0x45786966 && v.getUint16(start + 4) === 0) { start += 6; }
+    if (start + 8 > end) { return 1; }
+    var order = v.getUint16(start);
+    if (order !== 0x4949 && order !== 0x4d4d) { return 1; }
+    var little = order === 0x4949;
+    if (v.getUint16(start + 2, little) !== 42) { return 1; }
+    var offset = v.getUint32(start + 4, little);
+    var p = start + offset;
+    if (offset < 8 || p + 2 > end) { return 1; }
+    var count = v.getUint16(p, little);
+    p += 2;
+    for (var i = 0; i < count && p + 12 <= end; i++, p += 12) {
+      if (v.getUint16(p, little) === 0x0112 && v.getUint16(p + 2, little) === 3 && v.getUint32(p + 4, little) === 1) {
+        var value = v.getUint16(p + 8, little);
+        return value >= 1 && value <= 8 ? value : 1;
+      }
+    }
+    return 1;
+  }
   function photoSize(bytes) {
     var v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    var size = null;
+    var orientation = 1;
+    function oriented() { return orientation >= 5 && orientation <= 8 ? [size[1], size[0]] : size; }
     if (bytes.length >= 24 && v.getUint32(0) === 0x89504e47 && v.getUint32(4) === 0x0d0a1a0a) {
-      return [v.getUint32(16), v.getUint32(20)];
+      size = [v.getUint32(16), v.getUint32(20)];
+      for (var chunk = 8; chunk + 12 <= bytes.length;) {
+        var pngLength = v.getUint32(chunk);
+        var pngEnd = chunk + 8 + pngLength;
+        if (pngEnd + 4 > bytes.length) { break; }
+        if (v.getUint32(chunk + 4) === 0x65584966) { orientation = exifOrientation(bytes, chunk + 8, pngEnd); }
+        chunk = pngEnd + 4;
+      }
+      return oriented();
     }
     if (bytes.length > 4 && bytes[0] === 255 && bytes[1] === 216) {
       var p = 2;
@@ -20,20 +52,34 @@
         if (p + 2 > bytes.length) { break; }
         var length = v.getUint16(p);
         if (length < 2 || p + length > bytes.length) { break; }
+        if (marker === 225 && length >= 8 && v.getUint32(p + 2) === 0x45786966 && v.getUint16(p + 6) === 0) { orientation = exifOrientation(bytes, p + 2, p + length); }
         if ([192,193,194,195,197,198,199,201,202,203,205,206,207].indexOf(marker) >= 0 && length >= 7) {
-          return [v.getUint16(p + 5), v.getUint16(p + 3)];
+          size = [v.getUint16(p + 5), v.getUint16(p + 3)];
         }
         p += length;
       }
+      if (size) { return oriented(); }
     }
     if (bytes.length >= 30 && v.getUint32(0) === 0x52494646 && v.getUint32(8) === 0x57454250) {
       var type = v.getUint32(12);
       if (type === 0x56503858) {
         if (bytes[20] & 2) { throw new Error("Choose a still photo, not an animation."); }
-        return [1 + bytes[24] + bytes[25] * 256 + bytes[26] * 65536, 1 + bytes[27] + bytes[28] * 256 + bytes[29] * 65536];
+        size = [1 + bytes[24] + bytes[25] * 256 + bytes[26] * 65536, 1 + bytes[27] + bytes[28] * 256 + bytes[29] * 65536];
       }
-      if (type === 0x56503820 && bytes[23] === 157 && bytes[24] === 1 && bytes[25] === 42) { return [v.getUint16(26, true) & 16383, v.getUint16(28, true) & 16383]; }
-      if (type === 0x5650384c && bytes[20] === 47) { return [1 + ((bytes[22] & 63) << 8 | bytes[21]), 1 + ((bytes[24] & 15) << 10 | bytes[23] << 2 | bytes[22] >> 6)]; }
+      if (type === 0x56503820 && bytes[23] === 157 && bytes[24] === 1 && bytes[25] === 42) { size = [v.getUint16(26, true) & 16383, v.getUint16(28, true) & 16383]; }
+      if (type === 0x5650384c && bytes[20] === 47) { size = [1 + ((bytes[22] & 63) << 8 | bytes[21]), 1 + ((bytes[24] & 15) << 10 | bytes[23] << 2 | bytes[22] >> 6)]; }
+      for (var webp = 12; webp + 8 <= bytes.length;) {
+        var webpLength = v.getUint32(webp + 4, true);
+        var webpEnd = webp + 8 + webpLength;
+        if (webpEnd > bytes.length) { break; }
+        if (v.getUint32(webp) === 0x45584946) { orientation = exifOrientation(bytes, webp + 8, webpEnd); }
+        webp = webpEnd + (webpLength % 2);
+      }
+      if (size) {
+        var webpSize = oriented();
+        webpSize.ambiguous = orientation >= 5;
+        return webpSize;
+      }
     }
     throw new Error("Choose a JPEG, PNG or WebP photo. If this photo will not open, use the room choices below.");
   }
@@ -89,7 +135,27 @@
       bytes = null;
       if (!size[0] || !size[1] || size[0] > 16384 || size[1] > 16384 || size[0] * size[1] > MAX_PIXELS) { throw new Error("This photo is too large. Choose a smaller photo or use the room choices below."); }
       var scale = Math.min(1, EDGE / Math.max(size[0], size[1]));
-      bitmap = await createImageBitmap(file, { resizeWidth: Math.max(1, Math.round(size[0] * scale)), resizeHeight: Math.max(1, Math.round(size[1] * scale)), resizeQuality: "high" });
+      var decode = { imageOrientation: "from-image" };
+      if (scale < 1) {
+        decode.resizeQuality = "high";
+        if (size.ambiguous) {
+          // Browsers differ on WebP EXIF. A proportional first decode reveals
+          // the native axes while staying bounded in either orientation.
+          decode.resizeWidth = Math.floor(EDGE * Math.min(size[0], size[1]) / Math.max(size[0], size[1]));
+          if (decode.resizeWidth < 1) { throw new Error("Choose a less narrow photo or use the room choices below."); }
+        } else {
+          decode.resizeWidth = Math.max(1, Math.round(size[0] * scale));
+          decode.resizeHeight = Math.max(1, Math.round(size[1] * scale));
+        }
+      }
+      bitmap = await createImageBitmap(file, decode);
+      if (scale < 1 && size.ambiguous && bitmap.width >= bitmap.height && bitmap.width < EDGE) {
+        // Restore full useful resolution when native decoding kept landscape.
+        bitmap.close();
+        bitmap = null;
+        bitmap = await createImageBitmap(file, { imageOrientation: "from-image", resizeWidth: EDGE, resizeQuality: "high" });
+      }
+      if (bitmap.width > EDGE || bitmap.height > EDGE) { throw new Error("Choose a smaller photo or use the room choices below."); }
       canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
       canvas.getContext("2d").drawImage(bitmap, 0, 0);
       bitmap.close(); bitmap = null;
