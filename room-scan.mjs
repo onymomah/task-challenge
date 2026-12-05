@@ -1,0 +1,125 @@
+/* Local photo detection. This file is both a page module and a classic worker. */
+(function () {
+  "use strict";
+  var MAX_BYTES = 20 * 1024 * 1024;
+  var MAX_PIXELS = 50000000;
+  var EDGE = 1280;
+  function photoSize(bytes) {
+    var v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    if (bytes.length >= 24 && v.getUint32(0) === 0x89504e47 && v.getUint32(4) === 0x0d0a1a0a) {
+      return [v.getUint32(16), v.getUint32(20)];
+    }
+    if (bytes.length > 4 && bytes[0] === 255 && bytes[1] === 216) {
+      var p = 2;
+      while (p + 8 < bytes.length) {
+        if (bytes[p++] !== 255) { break; }
+        while (bytes[p] === 255) { p++; }
+        var marker = bytes[p++];
+        if (marker === 217 || marker === 218) { break; }
+        if (marker === 1 || (marker >= 208 && marker <= 215)) { continue; }
+        if (p + 2 > bytes.length) { break; }
+        var length = v.getUint16(p);
+        if (length < 2 || p + length > bytes.length) { break; }
+        if ([192,193,194,195,197,198,199,201,202,203,205,206,207].indexOf(marker) >= 0 && length >= 7) {
+          return [v.getUint16(p + 5), v.getUint16(p + 3)];
+        }
+        p += length;
+      }
+    }
+    if (bytes.length >= 30 && v.getUint32(0) === 0x52494646 && v.getUint32(8) === 0x57454250) {
+      var type = v.getUint32(12);
+      if (type === 0x56503858) {
+        if (bytes[20] & 2) { throw new Error("Choose a still photo, not an animation."); }
+        return [1 + bytes[24] + bytes[25] * 256 + bytes[26] * 65536, 1 + bytes[27] + bytes[28] * 256 + bytes[29] * 65536];
+      }
+      if (type === 0x56503820 && bytes[23] === 157 && bytes[24] === 1 && bytes[25] === 42) { return [v.getUint16(26, true) & 16383, v.getUint16(28, true) & 16383]; }
+      if (type === 0x5650384c && bytes[20] === 47) { return [1 + ((bytes[22] & 63) << 8 | bytes[21]), 1 + ((bytes[24] & 15) << 10 | bytes[23] << 2 | bytes[22] >> 6)]; }
+    }
+    throw new Error("Choose a JPEG, PNG or WebP photo. If this photo will not open, use the room choices below.");
+  }
+  if (typeof document !== "undefined") {
+    window.TaskChallengeRoomScan = {
+      scan: function (file, options) {
+        options = options || {};
+        return new Promise(function (resolve, reject) {
+          if (!window.Worker || !window.createImageBitmap || !window.OffscreenCanvas) {
+            reject(new Error("Photo scanning is not supported in this browser. Use the room choices below.")); return;
+          }
+          if (!file || !file.size || file.size > MAX_BYTES) { reject(new Error("Choose a photo smaller than 20 MB, or use the room choices below.")); return; }
+          var worker;
+          var timer;
+          var done = false;
+          function finish(error, result) {
+            if (done) { return; }
+            done = true;
+            clearTimeout(timer);
+            if (options.signal) { options.signal.removeEventListener("abort", abort); }
+            if (worker) { worker.terminate(); }
+            if (error) { reject(error); } else { resolve(result); }
+          }
+          function abort() { finish(new DOMException("Photo scan cancelled.", "AbortError")); }
+          if (options.signal && options.signal.aborted) { abort(); return; }
+          try {
+            worker = new Worker(new URL("./room-scan.mjs", document.baseURI), { name: "task-challenge-room-scan" });
+            if (options.signal) { options.signal.addEventListener("abort", abort, { once: true }); }
+            timer = setTimeout(function () { finish(new Error("The scan took too long. Try a smaller photo or use the room choices below.")); }, 90000);
+            worker.onmessage = function (event) {
+              var data = event.data || {};
+              if (data.status) { if (options.onProgress) { options.onProgress(data.status); } }
+              else if (data.error) { finish(new Error(data.error)); }
+              else if (Array.isArray(data.ids)) { finish(null, data.ids); }
+            };
+            worker.onerror = function (event) { event.preventDefault(); finish(new Error("Photo scanning is unavailable here. Connect once to load it, or use the room choices below.")); };
+            worker.postMessage({ file: file, targets: options.targets || [] });
+          } catch (error) { finish(new Error("Photo scanning is unavailable here. Use the room choices below.")); }
+        });
+      }
+    };
+    return;
+  }
+  self.onmessage = async function (event) {
+    var bitmap = null;
+    var detector = null;
+    var canvas = null;
+    try {
+      var file = event.data.file;
+      if (!file || !file.size || file.size > MAX_BYTES) { throw new Error("Choose a photo smaller than 20 MB."); }
+      var bytes = new Uint8Array(await file.arrayBuffer());
+      var size = photoSize(bytes);
+      bytes = null;
+      if (!size[0] || !size[1] || size[0] > 16384 || size[1] > 16384 || size[0] * size[1] > MAX_PIXELS) { throw new Error("This photo is too large. Choose a smaller photo or use the room choices below."); }
+      var scale = Math.min(1, EDGE / Math.max(size[0], size[1]));
+      bitmap = await createImageBitmap(file, { resizeWidth: Math.max(1, Math.round(size[0] * scale)), resizeHeight: Math.max(1, Math.round(size[1] * scale)), resizeQuality: "high" });
+      canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+      canvas.getContext("2d").drawImage(bitmap, 0, 0);
+      bitmap.close(); bitmap = null;
+      self.postMessage({ status: "Loading the scanner on this device." });
+      var base = new URL("./", self.location.href);
+      var vision = await import(new URL("vision-bundle.mjs", base).href);
+      detector = await vision.ObjectDetector.createFromOptions({ wasmLoaderPath: new URL("scan-wasm.js", base).href, wasmBinaryPath: new URL("scan-wasm.wasm", base).href }, {
+        baseOptions: { modelAssetPath: new URL("room-detector.tflite", base).href, delegate: "CPU" },
+        runningMode: "IMAGE", scoreThreshold: 0.45, maxResults: 24
+      });
+      self.postMessage({ status: "Looking for room objects on this device." });
+      var found = detector.detect(canvas);
+      var targets = Array.isArray(event.data.targets) ? event.data.targets : [];
+      var scores = Object.create(null);
+      (found.detections || []).forEach(function (detection) {
+        (detection.categories || []).forEach(function (category) {
+          if (!(category.score >= 0.45)) { return; }
+          var name = String(category.categoryName || category.displayName || "").toLowerCase().trim();
+          var target = targets.find(function (item) { return item.category === name; });
+          if (target) { scores[target.id] = Math.max(scores[target.id] || 0, category.score); }
+        });
+      });
+      self.postMessage({ ids: Object.keys(scores).sort(function (a, b) { return scores[b] - scores[a]; }).slice(0, 8) });
+    } catch (error) {
+      var known = error && /^(Choose |This photo|Photo scanning)/.test(error.message || "");
+      self.postMessage({ error: known ? error.message : "Photo scanning could not finish. Try a JPEG or PNG photo, connect once to load the scanner, or use the room choices below." });
+    } finally {
+      if (bitmap) { bitmap.close(); }
+      if (canvas) { canvas.width = 1; canvas.height = 1; }
+      if (detector) { detector.close(); }
+    }
+  };
+})();

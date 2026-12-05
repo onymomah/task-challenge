@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#0e0818">
 <title>Task Challenge</title>
 <meta name="task-challenge-build" content="public">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; img-src 'self' data:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; font-src data:; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
 <link rel="manifest" href="./manifest.webmanifest" data-pwa>
 <link rel="apple-touch-icon" href="./icon-180.png" data-pwa>
 <link rel="icon" href="./icon-192.png" data-pwa>
@@ -1447,6 +1447,26 @@ var ROOM_LOCATIONS = [
   { id: "doorway", label: "An open doorway" },
   { id: "shelf", label: "A low, reachable shelf" }
 ];
+/* A photo suggests a label. Only the host can confirm these conditions. */
+var ROOM_SCAN_TARGETS = [
+  {id:"book",category:"book",label:"Book, shared and safe to handle",text:"Open the book upside down like a menu. Show it to two people, then close it and bow to both of them."},
+  {id:"chair",category:"chair",label:"Chair, empty and sturdy with clear space",text:"Sit in the chair facing someone. Salute each other, then both face the group with your hands on your heads."},
+  {id:"cup",category:"cup",label:"Cup, empty and made of paper or plastic",text:"Hold the empty cup like a microphone. Face someone, bow together, then present the cup to the group with both hands."},
+  {id:"ball",category:"sports ball",label:"Ball, soft and safe to hold",text:"Hold the soft ball against your shoulder. Face away from the group, then turn and present it with both hands."},
+  {id:"spoon",category:"spoon",label:"Spoon, shared and safe to handle",text:"Hold the spoon upright like a conductor. Face two people, raise the spoon, then all three freeze with one hand on your heads."},
+  {id:"sofa",category:"couch",label:"Sofa, clear with room for two people",text:"Sit at one end of the sofa with someone at the other end. Point at each other, then both salute the group."},
+  {id:"table",category:"dining table",label:"Table, clear with space to stand beside it",text:"Stand on opposite sides of the table with someone. Both point at its middle, then turn away and fold your arms."},
+  {id:"bottle",category:"bottle",label:"Bottle, pointing only",text:"Point at the bottle with someone. Keep pointing, turn to face each other, then both put your other hand on your heads."},
+  {id:"vase",category:"vase",label:"Vase, pointing only",text:"Face the vase with someone. Both point at it with one hand and salute with the other, then turn to face the group."},
+  {id:"clock",category:"clock",label:"Clock, pointing only",text:"Point at the clock with one hand and hold up three fingers with the other. Turn to face someone, then both take a bow."},
+  {id:"plant",category:"potted plant",label:"Potted plant, pointing only",text:"Point at the plant. Get someone beside you to point at it too, then both turn away and hold your arms out like wings."},
+  {id:"tv",category:"tv",label:"TV, pointing only",text:"Face the TV with someone and fold your arms. Both turn to face the group, then point back at the TV with one hand."},
+  {id:"remote",category:"remote",label:"Remote control, pointing only",text:"Point at the remote with both hands. Turn to face someone, both salute, then point back at the remote with one hand."},
+  {id:"laptop",category:"laptop",label:"Laptop, pointing only",text:"Point at the laptop with someone. Both put your free hand on your head, then turn your backs to each other."},
+  {id:"bowl",category:"bowl",label:"Bowl, pointing only",text:"Face the bowl and point at it with both hands. Get someone beside you to copy your pose, then both take a bow."},
+  {id:"bench",category:"bench",label:"Bench, pointing only",text:"Point at the bench with someone. Both face away from it, keep pointing back with one hand, and salute with the other."},
+  {id:"toy",category:"teddy bear",label:"Teddy bear, pointing only",text:"Point at the teddy bear with someone. Both put your free hand on your head, then turn to face the group and take a bow."}
+];
 var CASUAL_MISSIONS = [
   {"id": "people-middle-reverse", "text": "Stand between two people, turn your back to the group, and point at both people at once.", "objects": [], "locations": []},
   {"id": "people-bunny-swap", "text": "Stand behind someone and make bunny ears above their head. Swap places so they make yours.", "objects": [], "locations": []},
@@ -1481,12 +1501,14 @@ function roomLabel(value) {
 }
 function cleanRoomSetup(raw) {
   raw = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
-  return {
+  var room = {
     objects: toStrList(raw.objects, ROOM_OBJECTS.map(function (x) { return x.id; })),
     locations: toStrList(raw.locations, ROOM_LOCATIONS.map(function (x) { return x.id; })),
     customObject: roomLabel(raw.customObject),
     customPlace: roomLabel(raw.customPlace)
   };
+  if (Array.isArray(raw.scanTargets)) { room.scanTargets = toStrList(raw.scanTargets, ROOM_SCAN_TARGETS.map(function (x) { return x.id; })); }
+  return room;
 }
 function casualNameFree(text, state) {
   if (/\{guest\}/i.test(text)) { return false; }
@@ -1500,9 +1522,15 @@ function familyTaskId(text) {
 }
 function casualDeck(state) {
   var room = cleanRoomSetup(state.roomSetup);
+  var confirmedScan = room.scanTargets || [];
+  var objects = room.objects.concat(confirmedScan.filter(function (id) { return ROOM_OBJECTS.some(function (item) { return item.id === id; }); }));
+  var locations = room.locations.concat(confirmedScan.filter(function (id) { return ROOM_LOCATIONS.some(function (item) { return item.id === id; }); }));
   var deck = CASUAL_MISSIONS.filter(function (m) {
-    return m.objects.every(function (id) { return room.objects.indexOf(id) >= 0; }) && m.locations.every(function (id) { return room.locations.indexOf(id) >= 0; });
-  }).map(function (m) { return { id: m.id, text: m.text, objects: m.objects.slice(), locations: m.locations.slice(), kind: "curated" }; });
+    return m.objects.every(function (id) { return objects.indexOf(id) >= 0; }) && m.locations.every(function (id) { return locations.indexOf(id) >= 0; });
+  }).map(function (m) { return { id: m.id, text: m.text, objects: m.objects.slice(), locations: m.locations.slice(), kind: "curated", scanMatch: m.objects.concat(m.locations).some(function (id) { return confirmedScan.indexOf(id) >= 0; }) }; });
+  ROOM_SCAN_TARGETS.forEach(function (target) {
+    if ((room.scanTargets || []).indexOf(target.id) >= 0) { deck.push({id:"scan." + target.id,text:target.text,objects:["scan." + target.id],locations:[],kind:"scan-room"}); }
+  });
   if (room.customObject && room.customPlace) {
     deck.push({ id: "room.custom.both", text: "Point to " + room.customObject + ", then toward " + room.customPlace + ". Face the group and hold both hands behind your back.", objects: ["customObject"], locations: ["customPlace"], kind: "custom-room" });
   } else if (room.customObject) {
@@ -1533,6 +1561,10 @@ function casualDraw(state, rng, preferRoom) {
     if (!pool.length) { pool = ids.filter(function (id) { return id !== used[used.length - 1]; }); }
     if (!pool.length) { pool = ids.slice(); }
     var roomChoices = deck.filter(function (m) { return pool.indexOf(m.id) >= 0 && (m.objects.length || m.locations.length); });
+    var scanCombinations = roomChoices.filter(function (m) { return m.scanMatch && m.objects.length + m.locations.length > 1; });
+    var scanChoices = roomChoices.filter(function (m) { return m.kind === "scan-room"; });
+    if (scanCombinations.length) { roomChoices = scanCombinations; }
+    else if (scanChoices.length) { roomChoices = scanChoices; }
     if (roomChoices.length) {
       var roomRoll = Number((rng || Math.random)());
       if (!isFinite(roomRoll)) { roomRoll = 0; }
@@ -1735,6 +1767,10 @@ function importGame(text) {
     roomOpen: false,
     roomDraft: null,
     roomError: "",
+    scanBusy: false,
+    scanStatus: "",
+    scanSuggestions: [],
+    scanError: false,
     appOpen: false,
     transferText: "",
     transferDirty: false,
@@ -1781,6 +1817,8 @@ function importGame(text) {
   var offlineReady = false;
   var waitingWorker = null;
   var applyingUpdate = false;
+  var scanSequence = 0;
+  var scanController = null;
 
   function $(id) { return document.getElementById(id); }
 
@@ -2517,6 +2555,67 @@ function importGame(text) {
     return { html: h, screen: "settings" };
   }
 
+  function stopRoomScan(message) {
+    scanSequence++;
+    if (scanController) { scanController.abort(); scanController = null; }
+    ui.scanBusy = false;
+    ui.scanSuggestions = [];
+    ui.scanError = false;
+    ui.scanStatus = message || "";
+  }
+  function beginRoomScan(file) {
+    stopRoomScan();
+    if (!file || !ui.roomOpen) { return; }
+    var sequence = scanSequence;
+    scanController = new AbortController();
+    var signal = scanController.signal;
+    ui.scanBusy = true;
+    ui.scanStatus = "Checking this photo on your device.";
+    render();
+    import(new URL("./room-scan.mjs", document.baseURI).href).then(function () {
+      if (signal.aborted || sequence !== scanSequence || !ui.roomOpen) { return null; }
+      if (!window.TaskChallengeRoomScan) { throw new Error("Scanner unavailable"); }
+      return window.TaskChallengeRoomScan.scan(file, {
+        signal: signal,
+        targets: ROOM_SCAN_TARGETS.map(function (target) { return {id:target.id,category:target.category}; }),
+        onProgress: function (status) { if (sequence === scanSequence && ui.roomOpen) { ui.scanStatus = status; render(); } }
+      });
+    }).then(function (ids) {
+      if (sequence !== scanSequence || signal.aborted || !ui.roomOpen || !ids) { return; }
+      ui.scanSuggestions = toStrList(ids, ROOM_SCAN_TARGETS.map(function (target) { return target.id; }));
+      ui.scanBusy = false;
+      scanController = null;
+      ui.scanStatus = ui.scanSuggestions.length ? "Possible items found. Check only the descriptions that are true, then tap Use This Room." : "No supported room items were clear enough. Try a closer photo or choose items below.";
+      render();
+    }).catch(function (error) {
+      if (sequence !== scanSequence || signal.aborted || !ui.roomOpen) { return; }
+      ui.scanBusy = false;
+      scanController = null;
+      ui.scanError = true;
+      ui.scanStatus = error && /^(Choose |This photo|Photo scanning|The scan)/.test(error.message || "") ? error.message : "Photo scanning is unavailable in this copy. Connect once to load it, or use the room choices below.";
+      render();
+    });
+  }
+  function renderRoomScanner(room) {
+    var available = window.top === window && document.querySelector('meta[name="task-challenge-build"][content="public"]');
+    var h = '<section class="room-scanner" aria-labelledby="h-room-scan"><h2 id="h-room-scan">Scan the Room</h2>';
+    if (available) {
+      h += '<p class="hint" id="room-photo-help">Optional. First scan downloads about 17 MB. The app never uploads or saves your photo.</p>' +
+        '<label class="field" for="room-photo">Choose or take a photo<input id="room-photo" class="tf" type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="room-photo-help"></label>';
+    } else { h += '<p class="hint">Photo scanning is available in the public app. Use the room choices in this copy.</p>'; }
+    h += '<p id="room-scan-status" class="' + (ui.scanError ? 'perr' : 'hint') + '" role="status" aria-live="polite">' + esc(ui.scanStatus) + '</p>';
+    if (ui.scanBusy) { h += '<button type="button" id="room-scan-cancel" class="btn btn-ghost btn-sm" data-act="room-scan-cancel">Cancel Scan</button>'; }
+    var ids = toStrList((room.scanTargets || []).concat(ui.scanSuggestions), ROOM_SCAN_TARGETS.map(function (target) { return target.id; }));
+    if (ids.length) {
+      h += '<div id="room-scan-results"><p class="small">You decide what is safe and available. A photo cannot confirm material, quantity, free space or permission to use an item.</p><div class="room-grid">';
+      ids.forEach(function (id) {
+        var target = ROOM_SCAN_TARGETS.filter(function (item) { return item.id === id; })[0];
+        h += '<label class="room-choice" for="scan-target-' + id + '"><input type="checkbox" id="scan-target-' + id + '" name="scan-target" value="' + id + '"' + ((room.scanTargets || []).indexOf(id) >= 0 ? ' checked' : '') + '><span>' + target.label + '</span></label>';
+      });
+      h += '</div></div>';
+    }
+    return h + '</section>';
+  }
   function renderRoom() {
     var room = ui.roomDraft || cleanRoomSetup(S.roomSetup);
     function choices(options, key, name) {
@@ -2528,6 +2627,7 @@ function importGame(text) {
       '<p class="intro">Optional. Choose safe shared items and clear places the group can use. Nothing leaves this device.</p>' +
       '<div class="room-actions"><button type="button" class="btn btn-gold btn-sm" data-act="room-save">Use This Room</button><button type="button" class="btn btn-ghost btn-sm" data-act="room-cancel">Cancel</button></div>' +
       (ui.roomError ? '<p class="perr" role="alert">' + esc(ui.roomError) + '</p>' : '') +
+      renderRoomScanner(room) +
       '<h2>Objects</h2>' + choices(ROOM_OBJECTS, 'objects', 'room-object') +
       '<h2>Places</h2>' + choices(ROOM_LOCATIONS, 'locations', 'room-location') +
       '<p class="hint">Keep paths clear. Choose only places you can reach while standing on the floor. Leave glass, hot items and personal belongings out.</p>' +
@@ -3044,6 +3144,7 @@ function importGame(text) {
     },
     "room-open": function () {
       if (isLiveAnywhere()) { return; }
+      stopRoomScan();
       ui.roomDraft = cleanRoomSetup(S.roomSetup);
       ui.roomError = "";
       ui.roomOpen = true;
@@ -3051,10 +3152,12 @@ function importGame(text) {
       ui.resetScroll = true;
       render();
     },
-    "room-cancel": function () { ui.roomOpen = false; ui.roomDraft = null; ui.roomError = ""; ui.resetScroll = true; render(); },
+    "room-cancel": function () { stopRoomScan(); ui.roomOpen = false; ui.roomDraft = null; ui.roomError = ""; ui.resetScroll = true; render(); },
+    "room-scan-cancel": function () { stopRoomScan("Scan cancelled. Choose another photo or use the room choices below."); render(); },
     "room-save": function () {
       var result = saveRoomSetup(S, ui.roomDraft);
       if (!result.ok) { ui.roomError = result.error; render(); return; }
+      stopRoomScan();
       ui.roomOpen = false;
       ui.roomDraft = null;
       ui.roomError = "";
@@ -3504,6 +3607,12 @@ function importGame(text) {
 
   document.addEventListener("change", function (e) {
     var t = e.target;
+    if (t.id === "room-photo") { var photo = t.files && t.files[0]; t.value = ""; beginRoomScan(photo); return; }
+    if (t.name === "scan-target" && ui.roomDraft) {
+      ui.roomDraft.scanTargets = (ui.roomDraft.scanTargets || []).filter(function (id) { return id !== t.value; });
+      if (t.checked && ROOM_SCAN_TARGETS.some(function (target) { return target.id === t.value; })) { ui.roomDraft.scanTargets.push(t.value); }
+      return;
+    }
     if (!t) { return; }
     if (t.name === "room-object" || t.name === "room-location") {
       if (!ui.roomDraft) { return; }
