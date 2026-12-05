@@ -1,4 +1,12 @@
 Task Challenge room scanner
+Primary detector: D-FINE Nano COCO uint8 ONNX, revision 89df95b0e8575ff9879f13351bafe69bbe8e6823.
+https://huggingface.co/onnx-community/dfine-nano-coco-ONNX/tree/89df95b0e8575ff9879f13351bafe69bbe8e6823
+The D-FINE model is distributed under Apache License, Version 2.0, reproduced below.
+ONNX Runtime Web 1.22.0, Copyright Microsoft Corporation, is distributed under the MIT License.
+See onnxruntime-LICENSE.txt and onnxruntime-ThirdPartyNotices.txt for its exact release notices.
+https://github.com/microsoft/onnxruntime/tree/v1.22.0
+
+Compatible fallback:
 MediaPipe Tasks Vision 0.10.21, Copyright The MediaPipe Authors.
 https://github.com/google-ai-edge/mediapipe/tree/v0.10.21
 EfficientDet-Lite0 float16, version 1, from the Google MediaPipe model distribution.

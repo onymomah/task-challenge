@@ -123,6 +123,89 @@
     };
     return;
   }
+  // COCO indices from the pinned D-FINE model card. The app saves only host-confirmed IDs.
+  var modelLabels = {13:"bench",32:"sports ball",39:"bottle",41:"cup",44:"spoon",45:"bowl",
+    56:"chair",57:"couch",58:"potted plant",60:"dining table",62:"tv",63:"laptop",
+    65:"remote",73:"book",74:"clock",75:"vase",77:"teddy bear"};
+  function supportsPrimary() {
+    try { return WebAssembly.validate(Uint8Array.of(0,97,115,109,1,0,0,0,1,5,1,96,0,1,123,3,2,1,0,10,10,1,8,0,65,0,253,15,253,98,11)); }
+    catch { return false; }
+  }
+  function boxOverlap(a, b) {
+    var width = Math.max(0, Math.min(a.x+a.w,b.x+b.w) - Math.max(a.x,b.x));
+    var height = Math.max(0, Math.min(a.y+a.h,b.y+b.h) - Math.max(a.y,b.y));
+    var shared = width * height;
+    return shared / (a.w*a.h + b.w*b.h - shared || 1);
+  }
+  function roomSuggestions(outputs, targets) {
+    var logits = outputs.logits.data;
+    var classes = outputs.logits.dims[2];
+    var coords = outputs.pred_boxes.data;
+    var byLabel = new Map(targets.map(function (target) { return [target.category,target.id]; }));
+    var groups = new Map();
+    // Each model query gets one winning label, including labels outside this game's list.
+    for (var offset = 0; offset < logits.length; offset += classes) {
+      var winner = 0;
+      for (var c = 1; c < classes; c++) {
+        if (logits[offset+c] > logits[offset+winner]) { winner = c; }
+      }
+      var id = byLabel.get(modelLabels[winner]);
+      var score = 1 / (1 + Math.exp(-logits[offset+winner]));
+      if (!id || score < 0.50) { continue; }
+      var k = (offset / classes) * 4;
+      var w = coords[k+2], h = coords[k+3];
+      if (!(w > 0 && h > 0)) { continue; }
+      if (!groups.has(id)) { groups.set(id,[]); }
+      groups.get(id).push({score:score,x:coords[k]-w/2,y:coords[k+1]-h/2,w:w,h:h});
+    }
+    var accepted = [];
+    groups.forEach(function (boxes, id) {
+      boxes.sort(function (a,b) { return b.score-a.score; });
+      var best = boxes[0];
+      // Two separate moderate detections can corroborate a type. Duplicate boxes cannot.
+      if (best.score >= 0.58 || boxes.some(function (box) { return boxOverlap(best,box) < 0.20; })) {
+        accepted.push({id:id,score:best.score});
+      }
+    });
+    return accepted.sort(function (a,b) { return b.score-a.score; }).slice(0,8).map(function (item) { return item.id; });
+  }
+  async function scanPrimary(photo, targets, base) {
+    self.importScripts(new URL("ort.wasm.min.js", base).href);
+    var runtime = self.ort;
+    runtime.env.wasm.numThreads = 1;
+    runtime.env.wasm.wasmPaths = base.href;
+    var size = 640;
+    var plane = size * size;
+    var working = new OffscreenCanvas(size, size);
+    var context = working.getContext("2d", {willReadFrequently:true});
+    context.imageSmoothingQuality = "medium";
+    var pixelData = new Float32Array(plane * 3);
+    var input = new runtime.Tensor("float32", pixelData, [1,3,size,size]);
+    var session;
+    try {
+      session = await runtime.InferenceSession.create(new URL("room-dfine-nano.onnx", base).href, {
+        executionProviders:["wasm"], graphOptimizationLevel:"all"
+      });
+      self.postMessage({status:"Looking for room objects on this device."});
+      context.drawImage(photo, 0, 0, size, size);
+      var rgba = context.getImageData(0, 0, size, size).data;
+      for (var i = 0; i < plane; i++) {
+        pixelData[i] = rgba[i*4] / 255;
+        pixelData[i + plane] = rgba[i*4 + 1] / 255;
+        pixelData[i + 2*plane] = rgba[i*4 + 2] / 255;
+      }
+      var outputs = await session.run({pixel_values:input});
+      try {
+        return roomSuggestions(outputs, targets);
+      } finally {
+        Object.values(outputs).forEach(function (output) { output.dispose(); });
+      }
+    } finally {
+      input.dispose();
+      if (session) { await session.release(); }
+      working.width = 1; working.height = 1;
+    }
+  }
   self.onmessage = async function (event) {
     var bitmap = null;
     var detector = null;
@@ -161,6 +244,12 @@
       bitmap.close(); bitmap = null;
       self.postMessage({ status: "Loading the scanner on this device." });
       var base = new URL("./", self.location.href);
+      if (supportsPrimary()) {
+        var requested = Array.isArray(event.data.targets) ? event.data.targets : [];
+        var ids = await scanPrimary(canvas, requested, base);
+        self.postMessage({ids:ids});
+        return;
+      }
       var vision = await import(new URL("vision-bundle.mjs", base).href);
       detector = await vision.ObjectDetector.createFromOptions({ wasmLoaderPath: new URL("scan-wasm.js", base).href, wasmBinaryPath: new URL("scan-wasm.wasm", base).href }, {
         baseOptions: { modelAssetPath: new URL("room-detector.tflite", base).href, delegate: "CPU" },

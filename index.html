@@ -643,7 +643,7 @@ function nextIndex(i, n) {
 
 /* Draws one item from a bank without repeating until every item is used.
    "used" is the list of items already drawn in the current cycle. */
-function drawFromDeck(bank, used, rng) {
+function drawFromDeck(bank, used, rng, choosePool) {
   var rand = rng || Math.random;
   var usedList = [];
   (used || []).forEach(function (t) {
@@ -658,6 +658,7 @@ function drawFromDeck(bank, used, rng) {
     pool = bank.filter(function (t) { return t !== last; });
     if (pool.length === 0) { pool = bank.slice(); }
   }
+  if (choosePool) { pool = choosePool(pool); }
   var pick = Math.floor(rand() * pool.length);
   if (!(pick >= 0)) { pick = 0; }
   if (pick > pool.length - 1) { pick = pool.length - 1; }
@@ -1493,7 +1494,22 @@ var CASUAL_MISSIONS = [
   {"id": "napkin-bookmark", "text": "Fold the napkin, use it as a bookmark, then hand the closed book to someone.", "objects": ["napkin", "book"], "locations": []},
   {"id": "paper-fan-two", "text": "Fold the paper into a fan, fan one person, then fan a second person.", "objects": ["paper"], "locations": []},
   {"id": "spoon-book-chair", "text": "Sit in the chair, open the book on your lap, and hold the spoon upright in front of your mouth like a microphone.", "objects": ["spoon", "book"], "locations": ["chair"]},
-  {"id": "pillow-table-chair", "text": "Place the pillow under the table, sit in the chair, and point down at the pillow with both hands.", "objects": ["pillow"], "locations": ["table", "chair", "floor"]}
+  {"id": "pillow-table-chair", "text": "Place the pillow under the table, sit in the chair, and point down at the pillow with both hands.", "objects": ["pillow"], "locations": ["table", "chair", "floor"]},
+  {"id":"remote-tv-freeze","text":"Get two people to dance facing the TV. Point at the remote and freeze both dancers mid-move with one clap.","objects":["remote","tv"],"locations":[]},
+  {"id":"book-clock-late","text":"Open the book upside down like a teacher. Point at the clock, shut the book, and get two people to stand at attention.","objects":["book","clock"],"locations":[]},
+  {"id":"clock-spoon-pendulum","text":"Sit in the chair and swing the spoon like a pendulum. When someone points to the clock, freeze the spoon straight up.","objects":["spoon","clock"],"locations":["chair"]},
+  {"id":"vase-plant-bouquet","text":"Point at the plant. Get two people to make leaves with their hands, then point at the vase and stand between them like a flower.","objects":["plant","vase"],"locations":[]},
+  {"id":"bottle-bowl-soup","text":"Point at the bottle and then the bowl. Stir the air with the spoon until two people give your pretend soup a thumbs-up.","objects":["bottle","bowl","spoon"],"locations":[]},
+  {"id":"ball-bench-sub","text":"Point at the bench to call in a substitute. Hand the soft ball to someone beside you, then copy their victory pose.","objects":["ball","bench"],"locations":[]},
+  {"id":"book-bowl-recipe","text":"Point at the bowl and open the book like a cookbook. Get two helpers to stir the air, taste the pretend soup and make sour faces.","objects":["book","bowl"],"locations":[]},
+  {"id":"toy-chair-award","text":"Sit in the chair like an awards judge. Point at the teddy bear, then stand and lead two people in a silent round of applause.","objects":["toy"],"locations":["chair"]},
+  {"id":"laptop-cup-interview","text":"Hold the cup like a microphone. Point at the laptop like a news camera. Interview someone and finish with a wave to your viewers.","objects":["laptop","cup"],"locations":[]},
+  {"id":"vase-paper-museum","text":"Fold the paper into a museum sign on the table. Point at the vase and get two visitors to admire it with their hands behind their backs.","objects":["vase","paper"],"locations":["table"]},
+  {"id":"bottle-chair-launch","text":"Point at the bottle like a rocket. Sit in the chair, count down on three fingers, then raise both arms for liftoff.","objects":["bottle"],"locations":["chair"]},
+  {"id":"clock-bench-bus","text":"Point at the bench like a bus stop. Get two people to form a line behind you, point at the clock, then wave down an imaginary bus.","objects":["clock","bench"],"locations":[]},
+  {"id":"toy-book-story","text":"Open the book and point at the teddy bear like the star of the story. Get two people to copy your bear paws, then snap the book shut.","objects":["toy","book"],"locations":[]},
+  {"id":"hat-plant-tour","text":"Put on the shared hat like a tour guide. Point at the plant, then get two people to make binoculars with their hands and look at it.","objects":["hat","plant"],"locations":[]},
+  {"id":"remote-sofa-rewind","text":"Sit at opposite ends of the sofa with someone. Wave in slow motion, point at the remote, then rewind your waves until both hands are down.","objects":["remote"],"locations":["sofa"]}
 ];
 function roomLabel(value) {
   if (typeof value !== "string") { return ""; }
@@ -1520,16 +1536,21 @@ function casualNameFree(text, state) {
 function familyTaskId(text) {
   return "family." + Array.from(text).map(function (c) { return c.codePointAt(0).toString(16); }).join(".");
 }
+function confirmedRoomItems(room) {
+  return new Set(room.objects.concat(room.locations, room.scanTargets || []));
+}
 function casualDeck(state) {
   var room = cleanRoomSetup(state.roomSetup);
-  var confirmedScan = room.scanTargets || [];
-  var objects = room.objects.concat(confirmedScan.filter(function (id) { return ROOM_OBJECTS.some(function (item) { return item.id === id; }); }));
-  var locations = room.locations.concat(confirmedScan.filter(function (id) { return ROOM_LOCATIONS.some(function (item) { return item.id === id; }); }));
-  var deck = CASUAL_MISSIONS.filter(function (m) {
-    return m.objects.every(function (id) { return objects.indexOf(id) >= 0; }) && m.locations.every(function (id) { return locations.indexOf(id) >= 0; });
-  }).map(function (m) { return { id: m.id, text: m.text, objects: m.objects.slice(), locations: m.locations.slice(), kind: "curated", scanMatch: m.objects.concat(m.locations).some(function (id) { return confirmedScan.indexOf(id) >= 0; }) }; });
+  var available = confirmedRoomItems(room);
+  var deck = CASUAL_MISSIONS.filter(function (mission) {
+    return mission.objects.concat(mission.locations).every(function (id) { return available.has(id); });
+  }).map(function (mission) {
+    return {id: mission.id, text: mission.text, objects: mission.objects.slice(), locations: mission.locations.slice(), kind: "curated"};
+  });
   ROOM_SCAN_TARGETS.forEach(function (target) {
-    if ((room.scanTargets || []).indexOf(target.id) >= 0) { deck.push({id:"scan." + target.id,text:target.text,objects:["scan." + target.id],locations:[],kind:"scan-room"}); }
+    if (!available.has(target.id)) { return; }
+    var isPlace = ROOM_LOCATIONS.some(function (item) { return item.id === target.id; });
+    deck.push({id: "scan." + target.id, text: target.text, objects: isPlace ? [] : [target.id], locations: isPlace ? [target.id] : [], kind: "scan-room"});
   });
   if (room.customObject && room.customPlace) {
     deck.push({ id: "room.custom.both", text: "Point to " + room.customObject + ", then toward " + room.customPlace + ". Face the group and hold both hands behind your back.", objects: ["customObject"], locations: ["customPlace"], kind: "custom-room" });
@@ -1549,30 +1570,36 @@ function casualDeck(state) {
     return true;
   });
 }
-function casualDraw(state, rng, preferRoom) {
+function casualDraw(state, rng, preferRoom, addedItems) {
   var s = cloneState(state);
   var deck = casualDeck(s);
   if (!deck.length) { return { ok: false, error: "No tasks are ready. Check your room choices." }; }
   var ids = deck.map(function (m) { return m.id; });
   var used = toStrList(s.casualUsed, ids);
-  var drawRng = rng;
-  if (preferRoom) {
-    var pool = ids.filter(function (id) { return used.indexOf(id) < 0; });
-    if (!pool.length) { pool = ids.filter(function (id) { return id !== used[used.length - 1]; }); }
-    if (!pool.length) { pool = ids.slice(); }
-    var roomChoices = deck.filter(function (m) { return pool.indexOf(m.id) >= 0 && (m.objects.length || m.locations.length); });
-    var scanCombinations = roomChoices.filter(function (m) { return m.scanMatch && m.objects.length + m.locations.length > 1; });
-    var scanChoices = roomChoices.filter(function (m) { return m.kind === "scan-room"; });
-    if (scanCombinations.length) { roomChoices = scanCombinations; }
-    else if (scanChoices.length) { roomChoices = scanChoices; }
-    if (roomChoices.length) {
-      var roomRoll = Number((rng || Math.random)());
-      if (!isFinite(roomRoll)) { roomRoll = 0; }
-      var choice = roomChoices[Math.max(0, Math.min(roomChoices.length - 1, Math.floor(roomRoll * roomChoices.length)))];
-      drawRng = function () { return (pool.indexOf(choice.id) + 0.5) / pool.length; };
-    }
+  var previous = s.quick && deck.find(function (m) { return m.id === s.quick.taskId; });
+  var useRoom = preferRoom || (s.roomSetup && (!previous || !(previous.objects.length || previous.locations.length)));
+  function chooseRoomTask(pool) {
+    var unused = new Set(pool);
+    var roomTasks = deck.filter(function (m) { return unused.has(m.id) && (m.objects.length || m.locations.length); });
+    if (!roomTasks.length) { return pool; }
+    if (!preferRoom) { return roomTasks.map(function (m) { return m.id; }); }
+    // Applying the room favors new choices, then the task that uses more of this room.
+    var bestNew = -1;
+    var bestSize = -1;
+    var choices = [];
+    roomTasks.forEach(function (m) {
+      var required = m.objects.concat(m.locations);
+      var fresh = addedItems ? required.filter(function (id) { return addedItems.has(id); }).length : 0;
+      if (fresh > bestNew || (fresh === bestNew && required.length > bestSize)) {
+        bestNew = fresh;
+        bestSize = required.length;
+        choices = [];
+      }
+      if (fresh === bestNew && required.length === bestSize) { choices.push(m.id); }
+    });
+    return choices;
   }
-  var draw = drawFromDeck(ids, used, drawRng);
+  var draw = drawFromDeck(ids, used, rng, useRoom ? chooseRoomTask : null);
   var mission = deck.filter(function (m) { return m.id === draw.item; })[0];
   var len = s.quick && TIMER_OPTIONS.indexOf(s.quick.len) >= 0 ? s.quick.len : s.defaultTimer;
   s.casualUsed = draw.used;
@@ -1591,9 +1618,14 @@ function saveRoomSetup(state, raw, rng) {
   if (quickBlocked(state) || (state.quick && state.quick.endAt !== null)) { return { ok: false, error: "Finish the running round before changing the room." }; }
   var room = cleanRoomSetup(raw);
   if (!casualNameFree(room.customObject, state) || !casualNameFree(room.customPlace, state)) { return { ok: false, error: "Use an object or place label without a player's name." }; }
+  var before = cleanRoomSetup(state.roomSetup);
+  var added = confirmedRoomItems(room);
+  confirmedRoomItems(before).forEach(function (id) { added.delete(id); });
+  if (room.customObject && room.customObject !== before.customObject) { added.add("customObject"); }
+  if (room.customPlace && room.customPlace !== before.customPlace) { added.add("customPlace"); }
   var s = cloneState(state);
   s.roomSetup = room;
-  return casualDraw(s, rng, true);
+  return casualDraw(s, rng, true, added);
 }
 
 function newQuick(state) {
@@ -2585,7 +2617,7 @@ function importGame(text) {
       ui.scanSuggestions = toStrList(ids, ROOM_SCAN_TARGETS.map(function (target) { return target.id; }));
       ui.scanBusy = false;
       scanController = null;
-      ui.scanStatus = ui.scanSuggestions.length ? "Possible items found. Check only the descriptions that are true, then tap Use This Room." : "No supported room items were clear enough. Try a closer photo or choose items below.";
+      ui.scanStatus = ui.scanSuggestions.length ? "Possible items found. Check what is here. Take another photo to add more, or tap Use This Room." : "No supported room items were clear enough. Try a closer photo or choose items below. Your checked items stay selected.";
       render();
     }).catch(function (error) {
       if (sequence !== scanSequence || signal.aborted || !ui.roomOpen) { return; }
@@ -2603,7 +2635,7 @@ function importGame(text) {
     var available = window.top === window && document.querySelector('meta[name="task-challenge-build"][content="public"]');
     var h = '<section class="room-scanner" aria-labelledby="h-room-scan"><h2 id="h-room-scan">Scan the Room</h2>';
     if (available) {
-      h += '<p class="hint" id="room-photo-help">Optional. First scan downloads about 17 MB. The app never uploads or saves your photo.</p>' +
+      h += '<p class="hint" id="room-photo-help">Optional. First scan downloads about 16 to 17 MB. The app never uploads or saves your photo.</p>' +
         '<label class="field" for="room-photo">Choose or take a photo<input id="room-photo" class="tf" type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="room-photo-help"></label>';
     } else { h += '<p class="hint">Photo scanning is available in the public app. Use the room choices in this copy.</p>'; }
     h += '<p id="room-scan-status" class="' + (ui.scanError ? 'perr' : 'hint') + '" role="status" aria-live="polite">' + esc(ui.scanStatus) + '</p>';
