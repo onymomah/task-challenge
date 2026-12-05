@@ -83,12 +83,60 @@
     }
     throw new Error("Choose a JPEG, PNG or WebP photo. If this photo will not open, use the room choices below.");
   }
+  var SCAN_SIZE = 640;
+  async function decodePhoto(file) {
+    var bitmap;
+    if (!file || !file.size || file.size > MAX_BYTES) { throw new Error("Choose a photo smaller than 20 MB."); }
+    var bytes = new Uint8Array(await file.arrayBuffer());
+    var size = photoSize(bytes);
+    bytes = null;
+    if (!size[0] || !size[1] || size[0] > 16384 || size[1] > 16384 || size[0] * size[1] > MAX_PIXELS) { throw new Error("This photo is too large. Choose a smaller photo or use the room choices below."); }
+    var scale = Math.min(1, EDGE / Math.max(size[0], size[1]));
+    var decode = { imageOrientation: "from-image" };
+    if (scale < 1) {
+      decode.resizeQuality = "high";
+      if (size.ambiguous) {
+        // Browsers differ on WebP EXIF. A proportional first decode reveals
+        // the native axes while staying bounded in either orientation.
+        decode.resizeWidth = Math.floor(EDGE * Math.min(size[0], size[1]) / Math.max(size[0], size[1]));
+        if (decode.resizeWidth < 1) { throw new Error("Choose a less narrow photo or use the room choices below."); }
+      } else {
+        decode.resizeWidth = Math.max(1, Math.round(size[0] * scale));
+        decode.resizeHeight = Math.max(1, Math.round(size[1] * scale));
+      }
+    }
+    bitmap = await createImageBitmap(file, decode);
+    if (scale < 1 && size.ambiguous && bitmap.width >= bitmap.height && bitmap.width < EDGE) {
+      // Restore full useful resolution when native decoding kept landscape.
+      bitmap.close();
+      bitmap = null;
+      bitmap = await createImageBitmap(file, { imageOrientation: "from-image", resizeWidth: EDGE, resizeQuality: "high" });
+    }
+    if (bitmap.width > EDGE || bitmap.height > EDGE) { bitmap.close(); throw new Error("Choose a smaller photo or use the room choices below."); }
+    return bitmap;
+  }
+  function readPixels(photo, canvas) {
+    try {
+      var ctx = canvas.getContext("2d", {willReadFrequently:true});
+      ctx.imageSmoothingQuality = "medium";
+      ctx.drawImage(photo, 0, 0, SCAN_SIZE, SCAN_SIZE);
+      return ctx.getImageData(0, 0, SCAN_SIZE, SCAN_SIZE).data;
+    } finally { canvas.width = 1; canvas.height = 1; }
+  }
+  async function preparePagePixels(file) {
+    var bitmap = await decodePhoto(file);
+    try {
+      var canvas = document.createElement("canvas");
+      canvas.width = SCAN_SIZE; canvas.height = SCAN_SIZE;
+      return readPixels(bitmap, canvas);
+    } finally { bitmap.close(); }
+  }
   if (typeof document !== "undefined") {
     window.TaskChallengeRoomScan = {
       scan: function (file, options) {
         options = options || {};
         return new Promise(function (resolve, reject) {
-          if (!window.Worker || !window.createImageBitmap || !window.OffscreenCanvas) {
+          if (!window.Worker || !window.createImageBitmap) {
             reject(new Error("Photo scanning is not supported in this browser. Use the room choices below.")); return;
           }
           if (!file || !file.size || file.size > MAX_BYTES) { reject(new Error("Choose a photo smaller than 20 MB, or use the room choices below.")); return; }
@@ -111,12 +159,16 @@
             timer = setTimeout(function () { finish(new Error("The scan took too long. Try a smaller photo or use the room choices below.")); }, 90000);
             worker.onmessage = function (event) {
               var data = event.data || {};
-              if (data.status) { if (options.onProgress) { options.onProgress(data.status); } }
+              if (data.preparePixels) {
+                preparePagePixels(file).then(function (pixels) {
+                  if (!done) { worker.postMessage({pixels:pixels, targets:options.targets || []}, [pixels.buffer]); }
+                }).catch(function (error) { finish(error); });
+              } else if (data.status) { if (options.onProgress) { options.onProgress(data.status); } }
               else if (data.error) { finish(new Error(data.error)); }
               else if (Array.isArray(data.ids)) { finish(null, data.ids); }
             };
             worker.onerror = function (event) { event.preventDefault(); finish(new Error("Photo scanning is unavailable here. Connect once to load it, or use the room choices below.")); };
-            worker.postMessage({ file: file, targets: options.targets || [] });
+            worker.postMessage({file:file, targets:options.targets || [], pageCanvas:!window.OffscreenCanvas});
           } catch (error) { finish(new Error("Photo scanning is unavailable here. Use the room choices below.")); }
         });
       }
@@ -169,16 +221,13 @@
     });
     return accepted.sort(function (a,b) { return b.score-a.score; }).slice(0,8).map(function (item) { return item.id; });
   }
-  async function scanPrimary(photo, targets, base) {
+  async function scanPrimary(rgba, targets, base) {
     self.importScripts(new URL("ort.wasm.min.js", base).href);
     var runtime = self.ort;
     runtime.env.wasm.numThreads = 1;
     runtime.env.wasm.wasmPaths = base.href;
-    var size = 640;
+    var size = SCAN_SIZE;
     var plane = size * size;
-    var working = new OffscreenCanvas(size, size);
-    var context = working.getContext("2d", {willReadFrequently:true});
-    context.imageSmoothingQuality = "medium";
     var pixelData = new Float32Array(plane * 3);
     var input = new runtime.Tensor("float32", pixelData, [1,3,size,size]);
     var session;
@@ -187,8 +236,6 @@
         executionProviders:["wasm"], graphOptimizationLevel:"all"
       });
       self.postMessage({status:"Looking for room objects on this device."});
-      context.drawImage(photo, 0, 0, size, size);
-      var rgba = context.getImageData(0, 0, size, size).data;
       for (var i = 0; i < plane; i++) {
         pixelData[i] = rgba[i*4] / 255;
         pixelData[i + plane] = rgba[i*4 + 1] / 255;
@@ -203,7 +250,6 @@
     } finally {
       input.dispose();
       if (session) { await session.release(); }
-      working.width = 1; working.height = 1;
     }
   }
   self.onmessage = async function (event) {
@@ -211,42 +257,27 @@
     var detector = null;
     var canvas = null;
     try {
-      var file = event.data.file;
-      if (!file || !file.size || file.size > MAX_BYTES) { throw new Error("Choose a photo smaller than 20 MB."); }
-      var bytes = new Uint8Array(await file.arrayBuffer());
-      var size = photoSize(bytes);
-      bytes = null;
-      if (!size[0] || !size[1] || size[0] > 16384 || size[1] > 16384 || size[0] * size[1] > MAX_PIXELS) { throw new Error("This photo is too large. Choose a smaller photo or use the room choices below."); }
-      var scale = Math.min(1, EDGE / Math.max(size[0], size[1]));
-      var decode = { imageOrientation: "from-image" };
-      if (scale < 1) {
-        decode.resizeQuality = "high";
-        if (size.ambiguous) {
-          // Browsers differ on WebP EXIF. A proportional first decode reveals
-          // the native axes while staying bounded in either orientation.
-          decode.resizeWidth = Math.floor(EDGE * Math.min(size[0], size[1]) / Math.max(size[0], size[1]));
-          if (decode.resizeWidth < 1) { throw new Error("Choose a less narrow photo or use the room choices below."); }
-        } else {
-          decode.resizeWidth = Math.max(1, Math.round(size[0] * scale));
-          decode.resizeHeight = Math.max(1, Math.round(size[1] * scale));
-        }
+      var base = new URL("./", self.location.href);
+      var requested = Array.isArray(event.data.targets) ? event.data.targets : [];
+      if (event.data.pixels instanceof Uint8ClampedArray) {
+        if (event.data.pixels.length !== SCAN_SIZE*SCAN_SIZE*4 || !supportsPrimary()) { throw new Error("Photo scanning is not supported in this browser."); }
+        self.postMessage({status:"Loading the scanner on this device."});
+        self.postMessage({ids:await scanPrimary(event.data.pixels, requested, base)});
+        return;
       }
-      bitmap = await createImageBitmap(file, decode);
-      if (scale < 1 && size.ambiguous && bitmap.width >= bitmap.height && bitmap.width < EDGE) {
-        // Restore full useful resolution when native decoding kept landscape.
-        bitmap.close();
-        bitmap = null;
-        bitmap = await createImageBitmap(file, { imageOrientation: "from-image", resizeWidth: EDGE, resizeQuality: "high" });
+      if (event.data.pageCanvas || typeof OffscreenCanvas === "undefined" || typeof createImageBitmap === "undefined") {
+        if (!supportsPrimary()) { throw new Error("Photo scanning is not supported in this browser. Use the room choices below."); }
+        self.postMessage({preparePixels:true});
+        return;
       }
-      if (bitmap.width > EDGE || bitmap.height > EDGE) { throw new Error("Choose a smaller photo or use the room choices below."); }
+      bitmap = await decodePhoto(event.data.file);
       canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
       canvas.getContext("2d").drawImage(bitmap, 0, 0);
       bitmap.close(); bitmap = null;
       self.postMessage({ status: "Loading the scanner on this device." });
-      var base = new URL("./", self.location.href);
       if (supportsPrimary()) {
-        var requested = Array.isArray(event.data.targets) ? event.data.targets : [];
-        var ids = await scanPrimary(canvas, requested, base);
+        var pixels = readPixels(canvas, new OffscreenCanvas(SCAN_SIZE, SCAN_SIZE));
+        var ids = await scanPrimary(pixels, requested, base);
         self.postMessage({ids:ids});
         return;
       }
