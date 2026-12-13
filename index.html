@@ -430,6 +430,8 @@ fieldset.seg{position:relative}
 .setup > .setup-title{font-size:clamp(1.8rem,8vw,2.2rem)}.setup #setup-quick-play{min-height:48px;font-size:1rem;padding:8px;letter-spacing:0;text-transform:none}.setup .card{padding:10px}.setup .btn-xl{min-height:64px}.setup .intro{font-size:1rem}.spts,.hv,.lscore,.pt-num{font-variant-numeric:tabular-nums}
 .scr-win,.scr-miss{gap:6px;padding:12px}.scr-win .bigicon,.scr-miss .bigicon{width:64px;height:64px;font-size:2.5rem}.scr-win .points .pt-num,.scr-miss .points .pt-num{font-size:3rem}
 .setup-title{margin:0;font-family:var(--font-display);font-weight:400;font-size:clamp(2.2rem,12vw,3.2rem);line-height:1;letter-spacing:.03em;text-transform:uppercase;color:var(--gold);text-shadow:3px 3px 0 var(--gold-edge)}
+.quick-task-card .custom-task{font-size:clamp(1.25rem,5.5vw,1.6rem)}
+.cast-options summary{min-height:44px;cursor:pointer;padding:10px 0;text-align:center;font-weight:800;color:var(--muted)}.cast-options>div{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.cast-options button[aria-pressed="true"]{border-color:var(--gold);color:var(--gold)}
 .field{display:grid;gap:6px}
 .field label{font-family:var(--font-display);font-size:1.05rem;letter-spacing:.08em;text-transform:uppercase;color:var(--pink-2)}
 .cta{position:sticky;bottom:0;display:grid;gap:8px;padding:10px 0 4px;background:var(--bg)}
@@ -464,6 +466,7 @@ fieldset.seg{position:relative}
 <div class="shell">
   <div class="app">
     <div id="storage-warn" class="warn" role="status" hidden>This phone is not saving the game. Do not refresh or close this page.</div>
+    <div id="save-sync-notice" class="update-notice" role="status" hidden><p>Another window changed this game. Open the latest saved game to continue.</p><button type="button" id="resume-save" class="btn btn-ghost btn-sm">Open Latest Game</button></div>
     <div id="update-notice" class="update-notice" role="status" hidden><p id="update-message">A new version is ready.</p><button type="button" id="apply-update" class="btn btn-ghost btn-sm" data-act="app-update">Update Now</button></div>
     <main id="view" class="view" tabindex="-1"></main>
     <nav class="dock" id="dock" aria-label="Main" hidden>
@@ -1035,6 +1038,7 @@ function resetGame(state) {
   d.customTasks = customList(state).slice();
   d.hiddenTasks = hiddenList(state).slice();
   if (state.roomSetup) { d.roomSetup = cleanRoomSetup(state.roomSetup); }
+  if (state.casualCast) { d.casualCast = state.casualCast; }
   if (Array.isArray(state.casualUsed)) { d.casualUsed = state.casualUsed.slice(); }
   return d;
 }
@@ -1047,6 +1051,7 @@ function newParty(state) {
   d.customTasks = customList(state).slice();
   d.hiddenTasks = hiddenList(state).slice();
   if (state.roomSetup) { d.roomSetup = cleanRoomSetup(state.roomSetup); }
+  if (state.casualCast) { d.casualCast = state.casualCast; }
   if (Array.isArray(state.casualUsed)) { d.casualUsed = state.casualUsed.slice(); }
   return d;
 }
@@ -1374,6 +1379,7 @@ function sanitizeState(raw) {
   if (d.step !== "live") { d.endAt = null; }
   d.queuedNext = turnSteps.indexOf(d.step) >= 0 ? toInt(raw.queuedNext, 0, n - 1, null) : null;
   if (raw.roomSetup && typeof raw.roomSetup === "object" && !Array.isArray(raw.roomSetup)) { d.roomSetup = cleanRoomSetup(raw.roomSetup); }
+  if (raw.casualCast === "pair" || raw.casualCast === "trio") { d.casualCast = raw.casualCast; }
   if (Array.isArray(raw.casualUsed)) { d.casualUsed = toStrList(raw.casualUsed, casualDeck(d).map(function (m) { return m.id; })); }
   /* Quick Play fields are added only when the save has them, so a save
      from before Quick Play loads exactly as it did. */
@@ -1511,6 +1517,78 @@ var CASUAL_MISSIONS = [
   {"id":"hat-plant-tour","text":"Put on the shared hat like a tour guide. Point at the plant, then get two people to make binoculars with their hands and look at it.","objects":["hat","plant"],"locations":[]},
   {"id":"remote-sofa-rewind","text":"Sit at opposite ends of the sofa with someone. Wave in slow motion, point at the remote, then rewind your waves until both hands are down.","objects":["remote"],"locations":["sofa"]}
 ];
+/* Cast cards have exactly two or three roles. A party can use a pair card to start immediately. */
+var CAST_SCENES = [
+  {id:"pair-suitcase", cast:"pair", text:"One packs an invisible suitcase. The other keeps handing back the same imaginary sock. Try to close the case together."},
+  {id:"pair-news", cast:"pair", text:"One reports a rainstorm with a pretend microphone. The other opens an imaginary umbrella over the reporter just as the sun comes out."},
+  {id:"pair-mirror", cast:"pair", text:"One fixes a fancy imaginary mustache. The mirror copies every move until one side of the mustache falls off."},
+  {id:"pair-photo", cast:"pair", text:"One poses for a portrait. The photographer tries three silly angles. Freeze together when the photographer clicks."},
+  {id:"pair-magic", cast:"pair", text:"One pulls an invisible rabbit from a hat. The other follows its escape with their eyes until it lands on the magician's head."},
+  {id:"pair-pizza", cast:"pair", text:"One spins imaginary pizza dough overhead. The other tracks it like a catcher. Both look up as it sticks to the ceiling."},
+  {id:"pair-pillow", cast:"pair", objects:["pillow"], text:"One presents the pillow like a royal crown. The other bows, accepts it with both hands and gives the presenter a knighthood."},
+  {id:"pair-hat", cast:"pair", objects:["hat"], text:"One models the shared hat sideways. The fashion photographer frames the shot with both hands. Switch jobs for the final photo."},
+  {id:"pair-cup", cast:"pair", objects:["cup"], text:"One interviews a pretend penguin with the empty cup as a microphone. The penguin answers with a flipper dance. Bow together."},
+  {id:"pair-book", cast:"pair", objects:["book"], text:"One reads the book upside down. The other silently acts out an enormous sneeze. Snap the book shut at the same moment."},
+  {id:"pair-remote-tv", cast:"pair", objects:["remote","tv"], text:"One mimes a cooking show facing the TV. The other points toward the remote. Rewind the whole recipe together in slow motion."},
+  {id:"pair-chair", cast:"pair", locations:["chair"], text:"One sits in the chair like a racing driver. The other waves an imaginary flag. Both lean into the same turn without moving the chair."},
+  {id:"trio-band", cast:"trio", text:"On three, the drummer plays a giant beat, the singer mimes a long note and the conductor cuts them both off. Freeze together."},
+  {id:"trio-popcorn", cast:"trio", text:"On three, one person cranks a popcorn machine, one shakes like a kernel and one catches imaginary popcorn in a giant tub."},
+  {id:"trio-parade", cast:"trio", text:"On three, a parade leader twirls a baton, a drummer plays with elbows out and a grand marshal waves in slow motion."},
+  {id:"trio-aquarium", cast:"trio", text:"On three, one fish blows bubbles, a crab pinches the air and a diver takes a pretend photo of both. Hold the picture."},
+  {id:"trio-rockets", cast:"trio", text:"On three, the pilot steers, a mechanic turns a giant bolt and mission control counts down on their fingers. Freeze at liftoff."},
+  {id:"trio-bakery", cast:"trio", text:"On three, one baker rolls dough, a second piles on imaginary frosting and a judge pretends to taste it. All make the same sour face."},
+  {id:"trio-hat", cast:"trio", objects:["hat"], text:"On three, the model tips the shared hat, the photographer frames the shot and the stylist fluffs an imaginary feather in the air."},
+  {id:"trio-pillow", cast:"trio", objects:["pillow"], text:"On three, one presents the pillow as a trophy, a champion bows to it and a reporter mimes snapping the winning photo."},
+  {id:"trio-cup", cast:"trio", objects:["cup"], text:"On three, a reporter holds the empty cup as a microphone, a racer mimes crossing the finish and a spectator waves a pretend flag."},
+  {id:"trio-book", cast:"trio", objects:["book"], text:"On three, the chef reads the book as a recipe, an assistant stirs pretend soup and the food critic reacts to the first imaginary bite."},
+  {id:"trio-remote-tv", cast:"trio", objects:["remote","tv"], text:"On three, a director points at the remote, a singer faces the TV and a drummer plays. Freeze mid-note when the director claps."},
+  {id:"trio-chair", cast:"trio", locations:["chair"], text:"On three, a pilot steers from the chair, a lookout scans the sky and an announcer mimes a landing. All salute on touchdown."}
+];
+
+/* Each role can be acted from one spot. Fragile and personal items stay put. */
+var CAST_ROOM_ROLES = {
+  paper:["folds the paper into a tiny fan","poses like a star in the breeze","mimes filming a shampoo commercial"],
+  napkin:["unfolds the napkin like a treasure map","searches the horizon for a pirate ship","guards the imaginary treasure chest"],
+  ball:["holds the soft ball up like a rare planet","aims a pretend telescope at it","sketches its imaginary moons in the air"],
+  spoon:["conducts with the spoon","plays a pretend trombone","drums a roll on their own knees"],
+  blanket:["holds a corner of the blanket like a royal train","waves at an imaginary crowd","plays the royal trumpet"],
+  table:["draws a pretend train track in the air above the table","mimes a tiny train chugging beside it","rings an imaginary crossing bell"],
+  sofa:["sits at one end of the sofa and steers a pretend canoe","paddles at the other end","watches the river through pretend binoculars"],
+  floor:["draws an invisible finish line over the clear floor spot","celebrates crossing it in slow motion","waves a checkered flag"],
+  doorway:["points toward the doorway as a rocket launch pad","steers an imaginary rocket from a safe spot","counts down on their fingers"],
+  shelf:["presents the low shelf like a gallery","sketches an imaginary masterpiece","awards the painting a ribbon"],
+  bottle:["points at the bottle like a lighthouse","steers a pretend boat toward its light","scans the horizon for land"],
+  vase:["presents the vase from afar like a rare fossil","measures its height in the air","sketches the creature it might have been"],
+  clock:["points to the clock like a stationmaster","mimes a train pulling slowly into the station","waves a pretend ticket in the air"],
+  plant:["points toward the plant like a jungle guide","peers at it through imaginary binoculars","flutters like a tropical bird"],
+  tv:["faces the TV and gives a pretend weather report","acts like a tree in the wind","draws a big sun in the air"],
+  remote:["mimes aiming at the remote from across the room","rewinds an imaginary dance in slow motion","mimes the dance in fast forward"],
+  laptop:["faces the laptop from afar as a news anchor","acts out a surprise snowfall","directs the weather show with hand signals"],
+  bowl:["presents the bowl from afar like a soup chef","tastes imaginary soup and makes a sour face","awards the soup three stars"],
+  bench:["points toward the bench like a team coach","warms up for a pretend race","waves an imaginary team flag"],
+  toy:["introduces the teddy bear from afar as a star guest","mimes taking its portrait","leads a silent standing ovation"]
+};
+
+function castMissionDeck(cast, available) {
+  var deck = CAST_SCENES.filter(function (m) {
+    if (cast && m.cast !== cast) { return false; }
+    var needs = (m.objects || []).concat(m.locations || []);
+    // Party mix keeps its existing room deck and adds two-person opening scenes.
+    return (!cast ? m.cast === "pair" && !needs.length : needs.every(function (id) { return available.has(id); }));
+  }).map(function (m) { return {id:m.id, text:m.text, objects:m.objects || [], locations:m.locations || [], kind:"cast"}; });
+  if (!cast) { return deck; }
+  available.forEach(function (id) {
+    if (deck.some(function (m) { return m.objects.includes(id) || m.locations.includes(id); })) { return; }
+    var roles = CAST_ROOM_ROLES[id];
+    if (!roles) { return; }
+    var isPlace = ROOM_LOCATIONS.some(function (item) { return item.id === id; });
+    var text = cast === "trio" ? "On three, one " + roles[0] + ", another " + roles[1] + " and a third " + roles[2] + "."
+      : "One " + roles[0] + " while the other " + roles[1] + ". Swap roles for the encore.";
+    deck.push({id:cast + ".scene." + id, text:text, objects:isPlace ? [] : [id], locations:isPlace ? [id] : [], kind:"cast"});
+  });
+  return deck;
+}
+
 function roomLabel(value) {
   if (typeof value !== "string") { return ""; }
   return Array.from(value.replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/[\u2013\u2014]/g, "-").replace(/\u2026|\.{3}/g, ".").replace(/\s+/g, " ").trim()).slice(0, 32).join("");
@@ -1539,29 +1617,58 @@ function familyTaskId(text) {
 function confirmedRoomItems(room) {
   return new Set(room.objects.concat(room.locations, room.scanTargets || []));
 }
+function customRoomMission(room, cast, legacy) {
+  var item = room.customObject;
+  var place = room.customPlace;
+  if (!item && !place) { return null; }
+  var suffix = item && place ? "both" : item ? "object" : "place";
+  var id = "room.custom." + suffix;
+  var text;
+  if (legacy) {
+    if (item && place) { text = "Point to " + item + ", then toward " + place + ". Face the group and hold both hands behind your back."; }
+    else if (item) { text = "Point to " + item + ", put your other hand on your head, then turn to face the group."; }
+    else { text = "Point toward " + place + ", turn your back to the group, then hold both arms out at shoulder height."; }
+  } else {
+    id += "." + (cast || "party") + "." + JSON.stringify([item, place]);
+    var target = item || place;
+    if (cast === "trio") {
+      text = "On three, a scout spots " + target + ", a painter sketches it in the air and a guide " + (item && place ? "points toward " + place : "welcomes visitors with a bow") + ".";
+    } else {
+      text = "Point to " + target + " like a detective. " + (item && place ? "Have a partner look toward " + place : "Have a partner inspect it from afar") + " through imaginary binoculars. Exchange knowing nods.";
+    }
+  }
+  return {id:id, text:text, objects:item ? ["customObject"] : [], locations:place ? ["customPlace"] : [], kind:"custom-room"};
+}
+function currentCasualMission(state, id) {
+  var mission = casualDeck(state).find(function (m) { return m.id === id; });
+  if (!mission && /^room\.custom\.(object|place|both)$/.test(id)) {
+    var old = customRoomMission(cleanRoomSetup(state.roomSetup), null, true);
+    if (old && old.id === id && casualNameFree(old.text, state)) { return old; }
+  }
+  return mission;
+}
 function casualDeck(state) {
   var room = cleanRoomSetup(state.roomSetup);
   var available = confirmedRoomItems(room);
-  var deck = CASUAL_MISSIONS.filter(function (mission) {
+  var cast = state.casualCast;
+  var deck = (cast ? [] : CASUAL_MISSIONS).filter(function (mission) {
     return mission.objects.concat(mission.locations).every(function (id) { return available.has(id); });
   }).map(function (mission) {
     return {id: mission.id, text: mission.text, objects: mission.objects.slice(), locations: mission.locations.slice(), kind: "curated"};
   });
-  ROOM_SCAN_TARGETS.forEach(function (target) {
+  deck = deck.concat(castMissionDeck(cast, available));
+  if (!cast) { ROOM_SCAN_TARGETS.forEach(function (target) {
     if (!available.has(target.id)) { return; }
     var isPlace = ROOM_LOCATIONS.some(function (item) { return item.id === target.id; });
     deck.push({id: "scan." + target.id, text: target.text, objects: isPlace ? [] : [target.id], locations: isPlace ? [target.id] : [], kind: "scan-room"});
-  });
-  if (room.customObject && room.customPlace) {
-    deck.push({ id: "room.custom.both", text: "Point to " + room.customObject + ", then toward " + room.customPlace + ". Face the group and hold both hands behind your back.", objects: ["customObject"], locations: ["customPlace"], kind: "custom-room" });
-  } else if (room.customObject) {
-    deck.push({ id: "room.custom.object", text: "Point to " + room.customObject + ", put your other hand on your head, then turn to face the group.", objects: ["customObject"], locations: [], kind: "custom-room" });
-  } else if (room.customPlace) {
-    deck.push({ id: "room.custom.place", text: "Point toward " + room.customPlace + ", turn your back to the group, then hold both arms out at shoulder height.", objects: [], locations: ["customPlace"], kind: "custom-room" });
+  }); }
+  var custom = customRoomMission(room, cast, false);
+  if (custom) { deck.push(custom); }
+  if (!cast) {
+    customList(state).forEach(function (text) {
+      deck.push({ id: familyTaskId(text), text: text, objects: [], locations: [], kind: "family" });
+    });
   }
-  customList(state).forEach(function (text) {
-    deck.push({ id: familyTaskId(text), text: text, objects: [], locations: [], kind: "family" });
-  });
   var seenText = Object.create(null);
   return deck.filter(function (m) {
     var key = m.text.replace(/\s+/g, " ").trim().toLowerCase();
@@ -1582,6 +1689,10 @@ function casualDraw(state, rng, preferRoom, addedItems) {
     var unused = new Set(pool);
     var roomTasks = deck.filter(function (m) { return unused.has(m.id) && (m.objects.length || m.locations.length); });
     if (!roomTasks.length) { return pool; }
+    if (addedItems && (addedItems.has("customObject") || addedItems.has("customPlace"))) {
+      var custom = roomTasks.find(function (m) { return m.kind === "custom-room"; });
+      if (custom) { return [custom.id]; }
+    }
     if (!preferRoom) { return roomTasks.map(function (m) { return m.id; }); }
     // Applying the room favors new choices, then the task that uses more of this room.
     var bestNew = -1;
@@ -1599,12 +1710,24 @@ function casualDraw(state, rng, preferRoom, addedItems) {
     });
     return choices;
   }
-  var draw = drawFromDeck(ids, used, rng, useRoom ? chooseRoomTask : null);
+  var firstVisit = !s.casualCast && !s.quick && !used.length && !s.roomSetup && !s.setupDone && !setupHasEntries(s);
+  function firstPair(pool) {
+    var pairs = pool.filter(function (id) { return id.indexOf("pair-") === 0; });
+    return pairs.length ? pairs : pool;
+  }
+  var draw = drawFromDeck(ids, used, rng, useRoom ? chooseRoomTask : firstVisit ? firstPair : null);
   var mission = deck.filter(function (m) { return m.id === draw.item; })[0];
   var len = s.quick && TIMER_OPTIONS.indexOf(s.quick.len) >= 0 ? s.quick.len : s.defaultTimer;
   s.casualUsed = draw.used;
   s.quick = { step: "secret", task: mission.text, endAt: null, len: len, done: null, bank: "casual-v1", taskId: mission.id };
   return { ok: true, state: s };
+}
+function selectCasualCast(state, cast, rng) {
+  if (!state.quick || state.quick.endAt !== null || quickBlocked(state)) { return quickNope(); }
+  if (cast !== "party" && cast !== "pair" && cast !== "trio") { return quickNope(); }
+  var next = cloneState(state);
+  if (cast === "party") { delete next.casualCast; } else { next.casualCast = cast; }
+  return casualDraw(next, rng, !!next.roomSetup);
 }
 function casualStart(state, rng) {
   var why = quickBlocked(state);
@@ -1740,7 +1863,7 @@ function cleanQuick(x, d) {
   if (TIMER_OPTIONS.indexOf(x.len) >= 0) { q.len = x.len; }
   q.step = x.step;
   if (x.bank === "casual-v1") {
-    var mission = casualDeck(d).filter(function (m) { return m.id === x.taskId; })[0];
+    var mission = currentCasualMission(d, x.taskId);
     if (!mission) { return null; }
     q.bank = "casual-v1";
     q.taskId = mission.id;
@@ -1796,6 +1919,7 @@ function importGame(text) {
   var KEY = "taskChallenge.v2";
   var CIRC = 301.593;
   var ui = {
+    peekRound: null,
     roomOpen: false,
     roomDraft: null,
     roomError: "",
@@ -1837,7 +1961,30 @@ function importGame(text) {
   };
   var wake = { lock: null, pending: false };
   var audio = { ctx: null };
-  var store = { ok: true };
+  var store = { ok: true, raw: null, stale: false, writing: false };
+  var protectedKey = KEY + ".protected";
+  var writerDatabase = null;
+  var writerChannel = null;
+  var releaseLease = null;
+  var writerQueue = [];
+  var requestingWriter = false;
+  /* Keep an uncontended visible window synchronous, including the last tap
+     before closing. A peer requests the lease before executing its action. */
+  try {
+    if (window.BroadcastChannel && navigator.locks && navigator.locks.query) {
+      writerChannel = new BroadcastChannel(KEY + ".writer");
+      writerChannel.onmessage = yieldWriter;
+    }
+  } catch (e) { /* Each action can still request its own exclusive lock. */ }
+  function yieldWriter() {
+    if (releaseLease) {
+      var release = releaseLease;
+      releaseLease = null;
+      release();
+    }
+  }
+  window.addEventListener("pagehide", yieldWriter);
+  document.addEventListener("freeze", yieldWriter);
   var GUARD_MS = 450;
   var GUARD_EXEMPT = { "tab": 1, "nav": 1, "back": 1, "pick": 1, "host-plus": 1, "host-minus": 1, "sound": 1, "player-star": 1 };
   var lastActAt = 0;
@@ -1860,19 +2007,116 @@ function importGame(text) {
     if (w) { w.hidden = false; }
   }
 
+  /* The original key remains readable by earlier releases. A page that was
+     already open before this update cannot replace the protected copy. */
+  function readDisk() {
+    try {
+      var storage = window.localStorage;
+      var legacy = storage.getItem(KEY);
+      var protectedRaw = storage.getItem(protectedKey);
+      return { legacy: legacy, protectedRaw: protectedRaw, raw: legacy === null ? null : (protectedRaw || legacy) };
+    } catch (e) { markStorageBad(); return { raw: null }; }
+  }
   function loadState() {
-    var raw = null;
+    store.raw = readDisk().raw;
     try {
-      raw = window.localStorage.getItem(KEY);
-    } catch (e) {
-      markStorageBad();
-      return defaultState();
-    }
-    try {
-      if (raw) { return sanitizeState(JSON.parse(raw)); }
-    } catch (e2) { /* unreadable saved data: start fresh */ }
+      if (store.raw) { return sanitizeState(JSON.parse(store.raw)); }
+    } catch (e) { /* Unreadable saved data starts a fresh game. */ }
     return defaultState();
   }
+  function stillCurrent() {
+    if (store.stale) { return false; }
+    if (!store.ok) { return true; }
+    var disk = readDisk();
+    if (!store.ok || disk.raw === store.raw) { return true; }
+    store.stale = true;
+    yieldWriter();
+    if (ui.confirm) { closeSheet(); }
+    $("save-sync-notice").hidden = false;
+    clearBonusTimer();
+    syncRoundTimer();
+    releaseWake();
+    syncUpdateNotice();
+    return false;
+  }
+  function writeRaw(raw) {
+    try {
+      var storage = window.localStorage;
+      // On first save, retain a usable original even if the second copy exceeds quota.
+      if (storage.getItem(KEY) === null) {
+        storage.removeItem(protectedKey);
+        storage.setItem(KEY, raw);
+      }
+      storage.setItem(protectedKey, raw);
+      if (storage.getItem(KEY) !== raw) { storage.setItem(KEY, raw); }
+      store.raw = raw;
+    } catch (e) { markStorageBad(); }
+  }
+  /* Compare and write under one origin-wide lock. The IndexedDB fallback
+     uses the exclusive scheduling of read/write transactions on one store. */
+  function withWriter(action) {
+    if (store.stale) { return; }
+    if (store.writing || !store.ok) { action(); return; }
+    function run() {
+      if (!stillCurrent()) { return; }
+      store.writing = true;
+      try { action(); } finally { store.writing = false; }
+    }
+    function unavailable() { markStorageBad(); if (!store.stale) { action(); } }
+    if (releaseLease) { run(); return; }
+    if (navigator.locks && navigator.locks.request) {
+      writerQueue.push(run);
+      if (requestingWriter) { return; }
+      requestingWriter = true;
+      var entered = false;
+      navigator.locks.request(KEY, function () {
+        entered = true;
+        requestingWriter = false;
+        var actions = writerQueue.splice(0);
+        actions.forEach(function (pending) { pending(); });
+        if (!writerChannel || store.stale || document.hidden) { return; }
+        var lease = new Promise(function (resolve) { releaseLease = resolve; });
+        var thisLease = releaseLease;
+        /* A peer may have asked just before we received the grant. */
+        navigator.locks.query().then(function (locks) {
+          if (releaseLease === thisLease && locks.pending.some(function (lock) { return lock.name === KEY; })) { yieldWriter(); }
+        }, function () { if (releaseLease === thisLease) { yieldWriter(); } });
+        return lease;
+      }).catch(function (error) {
+        requestingWriter = false;
+        if (entered) { throw error; }
+        markStorageBad();
+        writerQueue.splice(0).forEach(function (pending) { pending(); });
+      });
+      if (writerChannel) { writerChannel.postMessage("yield"); }
+      return;
+    }
+    if (!writerDatabase) {
+      writerDatabase = new Promise(function (resolve, reject) {
+        var open = window.indexedDB.open(KEY + ".writer", 1);
+        open.onupgradeneeded = function () { open.result.createObjectStore("writes"); };
+        open.onsuccess = function () { resolve(open.result); };
+        open.onerror = open.onblocked = function () { reject(new Error("Save coordination unavailable")); };
+      });
+    }
+    writerDatabase.then(function (db) {
+      var tx;
+      try { tx = db.transaction("writes", "readwrite"); } catch (e) { unavailable(); return; }
+      var request = tx.objectStore("writes").get("turn");
+      request.onsuccess = run;
+      request.onerror = unavailable;
+    }, unavailable);
+  }
+  function repairMirror() {
+    if (!store.ok || !stillCurrent() || store.raw === null) { return; }
+    var disk = readDisk();
+    if (disk.protectedRaw === store.raw && disk.legacy === store.raw) { return; }
+    withWriter(function () { if (store.ok) { writeRaw(store.raw); } });
+  }
+  window.addEventListener("storage", function (event) {
+    if (event.key === null || event.key === KEY || event.key === protectedKey) { repairMirror(); }
+  });
+  $("resume-save").addEventListener("click", function () { window.location.reload(); });
 
   var S = loadState();
   /* Setup not finished means no turn can be in progress. */
@@ -1886,13 +2130,15 @@ function importGame(text) {
   }
 
   function save() {
-    try { window.localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { markStorageBad(); }
+    if (!store.ok || store.stale) { return; }
+    var raw = JSON.stringify(S);
+    withWriter(function () { if (store.ok) { writeRaw(raw); } });
   }
 
   if (shouldOpenCasual(S)) {
     var firstCasual = casualStart(S);
     if (firstCasual.ok) { S = firstCasual.state; save(); }
-  }
+  } else { repairMirror(); }
 
   function esc(s) {
     return String(s).replace(/[&<>"']/g, function (c) {
@@ -2667,21 +2913,40 @@ function importGame(text) {
       '<div class="room-actions"><button type="button" class="btn btn-gold btn-sm" data-act="room-save">Use This Room</button><button type="button" class="btn btn-ghost btn-sm" data-act="room-cancel">Cancel</button></div>' +
       (ui.roomError ? '<p class="perr" role="alert">' + esc(ui.roomError) + '</p>' : '') +
       renderRoomScanner(room) +
+      '<label class="field" for="room-custom-object">Another shared object, optional<input type="text" class="tf" id="room-custom-object" maxlength="32" value="' + esc(room.customObject) + '" placeholder="For example: wall clock" autocomplete="off"></label>' +
+      '<label class="field" for="room-custom-place">Another visible place, optional<input type="text" class="tf" id="room-custom-place" maxlength="32" value="' + esc(room.customPlace) + '" placeholder="For example: fireplace mantel" autocomplete="off"></label>' +
+      '<p class="hint">Use extra labels as scenery. Leave everything blank to play without props.</p>' +
       '<h2>Objects</h2>' + choices(ROOM_OBJECTS, 'objects', 'room-object') +
       '<h2>Places</h2>' + choices(ROOM_LOCATIONS, 'locations', 'room-location') +
       '<p class="hint">Keep paths clear. Choose only places you can reach while standing on the floor. Leave glass, hot items and personal belongings out.</p>' +
-      '<label class="field" for="room-custom-object">Another shared object, optional<input type="text" class="tf" id="room-custom-object" maxlength="32" value="' + esc(room.customObject) + '" placeholder="For example: wall clock" autocomplete="off"></label>' +
-      '<label class="field" for="room-custom-place">Another visible place, optional<input type="text" class="tf" id="room-custom-place" maxlength="32" value="' + esc(room.customPlace) + '" placeholder="For example: fireplace mantel" autocomplete="off"></label>' +
-      '<p class="hint">Tasks point toward these extra labels. They never ask anyone to climb or move them. Leave everything blank for tasks with no props.</p></section>';
+      '</section>';
     return { html: h, screen: "room" };
   }
 
-  /* Casual play is immediate. The hidden view never contains the task text. */
+  function castOptions(busy) {
+    var mode = S.casualCast || "party";
+    var choices = {party:"Party mix", pair:"Two people", trio:"Three together"};
+    var buttons = Object.keys(choices).map(function (key) {
+      return '<button type="button" id="cast-' + key + '" data-act="quick-cast" data-cast="' + key + '" class="btn btn-ghost btn-sm" aria-pressed="' + (key === mode) + '"' + (busy ? ' disabled' : '') + '>' + choices[key] + '</button>';
+    }).join("");
+    return '<details id="quick-cast-options" class="cast-options"><summary>Who is playing? ' + choices[mode] + '</summary><div>' + buttons + '</div></details>';
+  }
+  function hiddenMissionText(q) {
+    if (q.bank === "casual-v1") {
+      var mission = currentCasualMission(S, q.taskId);
+      return mission ? mission.text : "";
+    }
+    var used = S.quickUsed || [];
+    var last = used[used.length - 1];
+    return last && quickDeck(S).includes(last) ? last : "";
+  }
+
+  /* The hidden view reveals its card only on a deliberate host peek. */
   function renderQuick() {
     var q = S.quick;
     var busy = q.endAt !== null;
     var options = '<div class="quick-options"><button type="button" id="room-open" class="btn-quiet" data-act="room-open"' + (busy ? ' disabled' : '') + '>What is in the room?</button>' +
-      '<button type="button" id="competitive-open" class="btn-quiet" data-act="competitive-open"' + (busy ? ' disabled' : '') + '>Play with points</button>' +
+      castOptions(busy) + '<button type="button" id="competitive-open" class="btn-quiet" data-act="competitive-open"' + (busy ? ' disabled' : '') + '>Play with points</button>' +
       '<button type="button" class="btn-quiet" data-act="app-open">App and Saved Games</button></div>';
     var next = '<button type="button" id="quick-next" class="btn btn-gold" data-act="quick-next">Next Task</button>';
     var h = '<section id="quick" class="quick-screen" data-quick-step="' + q.step + '" aria-labelledby="h-quick">';
@@ -2690,17 +2955,23 @@ function importGame(text) {
       return { html: h, screen: "quick" };
     }
     if (q.step === "secret") {
-      var card = q.bank === "casual-v1" ? casualDeck(S).filter(function (m) { return m.id === q.taskId; })[0] : null;
+      var card = q.bank === "casual-v1" ? currentCasualMission(S, q.taskId) : null;
       var source = card && card.kind === "family" ? "Your task" : card && (card.objects.length || card.locations.length) ? "For your room" : q.bank === "casual-v1" ? "No props needed" : "Your saved task";
       h += '<p class="quick-label">TASK CHALLENGE</p><h1 id="h-quick" class="setup-title" tabindex="-1" data-focus>GROUP ONLY</h1>' +
-        '<p class="small">One guesser leaves the room. Choose willing helpers. Guide the guesser with sounds only.</p>' +
-        '<div class="quick-task-card"><p id="quick-task" class="task-text">' + esc(q.task) + '</p></div><p id="quick-source" class="hint">' + source + '</p>' +
+        '<p class="small">' + (S.casualCast === "trio" ? "Choose one role each. Count to three and act at the same time." : S.casualCast === "pair" ? "Read together. Pick one role each and act it out." : "One guesser leaves the room. Choose willing helpers. Guide the guesser with sounds only.") + '</p>' +
+        '<div class="quick-task-card"><p id="quick-task" class="task-text' + (card && card.kind === "custom-room" ? ' custom-task' : '') + '">' + esc(q.task) + '</p></div><p id="quick-source" class="hint">' + source + '</p>' +
         '<button type="button" id="quick-another" class="btn btn-gold" data-act="quick-another">Next Task</button>' +
         '<button type="button" id="quick-hide" class="btn btn-ghost" data-act="quick-hide">Hide Task</button>' + options + '</section>';
       return { html: h, screen: "quick" };
     }
+    var secret = q.done ? "" : hiddenMissionText(q);
+    if (secret && ui.peekRound === q) {
+      h += '<h1 id="h-quick" class="setup-title" tabindex="-1" data-focus>Host peek</h1><div class="quick-task-card"><p class="task-text' + (q.bank === "casual-v1" && q.taskId.indexOf("room.custom.") === 0 ? ' custom-task' : '') + '" id="peek-task">' + esc(secret) + '</p></div>' +
+        '<button type="button" id="quick-rehide" data-act="quick-rehide" class="btn btn-gold">Hide again</button></section>';
+      return { html: h, screen: "quick" };
+    }
     h += '<p class="quick-label">TASK CHALLENGE</p><h1 id="h-quick" class="setup-title" tabindex="-1" data-focus>' + (q.done === "up" ? "TIME'S UP!" : q.done === "got" ? "THEY GOT IT!" : "TASK HIDDEN") + '</h1>' +
-      '<p class="lead">Guide the guesser with sounds only.</p><p class="small">No words, pointing or touching the guesser. Willing helpers join when the task asks.</p>';
+      (S.casualCast ? '<p class="lead">Act out your roles together.</p>' : '<p class="lead">Guide the guesser with sounds only.</p><p class="small">Helpers can act out the task. Give clues with sounds only.</p>');
     if (q.endAt !== null) {
       var msLeft = Math.max(0, q.endAt - Date.now());
       h += '<div id="quick-timer">' + liveRing(remainingSeconds(q.endAt, Date.now()), Math.min(1, msLeft / (q.len * 1000)), "seconds") + '</div>';
@@ -2708,6 +2979,7 @@ function importGame(text) {
     h += next;
     if (!q.done) {
       h += '<button type="button" id="quick-got" class="btn btn-ghost" data-act="quick-got">They Got It</button>';
+      if (secret) { h += '<button type="button" id="quick-peek" class="btn-quiet" data-act="quick-peek">Host peek</button>'; }
       if (q.endAt === null) {
         h += '<details class="quick-timer-option"><summary>Optional timer: off</summary><button type="button" id="quick-timer-start" class="btn btn-ghost" data-act="quick-timer-start">Start a ' + q.len + ' Second Timer</button></details>';
       }
@@ -2715,6 +2987,12 @@ function importGame(text) {
     h += options + '</section>';
     return { html: h, screen: "quick" };
   }
+
+  function hideHostPeek() {
+    if (ui.peekRound) { ui.peekRound = null; render(); }
+  }
+  window.addEventListener("pagehide", hideHostPeek);
+  document.addEventListener("visibilitychange", function () { if (document.hidden) { hideHostPeek(); } });
 
   /* Section: render */
   function updateDock() {
@@ -2865,10 +3143,11 @@ function importGame(text) {
   /* away is true when the check comes from the page becoming visible again
      or from page load, as opposed to the regular interval. */
   function tick(away) {
+    if (store.stale) { return; }
     var q = S.quick;
     if (q && q.endAt !== null) {
       var qNow = Date.now();
-      if (qNow >= q.endAt) { quickTimesUp(); return; }
+      if (qNow >= q.endAt) { withWriter(function () { if (S.quick && S.quick.endAt === q.endAt) { quickTimesUp(); } }); return; }
       if (!ui.appOpen) { paintCountdown(q.endAt, q.len * 1000, qNow); }
     }
     if (!S.setupDone) { return; }
@@ -2876,7 +3155,7 @@ function importGame(text) {
     var gap = lastTickAt === null ? 0 : now - lastTickAt;
     lastTickAt = now;
     if (S.step === "live" && S.endAt) {
-      if (now >= S.endAt) { endRound((away || gap > AWAY_GAP_MS) ? "tick-away" : "tick"); return; }
+      if (now >= S.endAt) { var deadline = S.endAt; withWriter(function () { if (S.step === "live" && S.endAt === deadline) { endRound((away || gap > AWAY_GAP_MS) ? "tick-away" : "tick"); } }); return; }
       if (onPlayView()) {
         paintCountdown(S.endAt, S.timerLen * 1000, now);
         paintBonus(now);
@@ -2884,7 +3163,7 @@ function importGame(text) {
     }
     var p = S.practice;
     if (p.step === "live" && p.endAt) {
-      if (now >= p.endAt) { endPractice(false); return; }
+      if (now >= p.endAt) { var practiceEnd = p.endAt; withWriter(function () { if (S.practice.step === "live" && S.practice.endAt === practiceEnd) { endPractice(false); } }); return; }
       if (onPracticePage()) { paintCountdown(p.endAt, PRACTICE_SECONDS * 1000, now); }
     }
   }
@@ -2928,6 +3207,7 @@ function importGame(text) {
   /* Quick Play: a pure step result goes on screen, or nothing happens. */
   function quickStep(r) {
     if (!r.ok) { return false; }
+    ui.peekRound = null;
     S = r.state;
     go();
     return true;
@@ -3593,6 +3873,19 @@ function importGame(text) {
       render();
       announce("New challenge ready.");
     },
+    "quick-cast": function (button) {
+      var cast = button.getAttribute("data-cast");
+      if (cast === (S.casualCast || "party")) { $("quick-cast-options").open = false; return; }
+      quickStep(selectCasualCast(S, cast));
+    },
+    "quick-peek": function () {
+      if (!quickAt(S, ["go"]) || S.quick.done || !hiddenMissionText(S.quick)) { return; }
+      ui.peekRound = S.quick;
+      ui.moveFocus = true;
+      ui.resetScroll = true;
+      render();
+    },
+    "quick-rehide": function () { ui.peekRound = null; ui.focusId = "quick-peek"; render(); },
     "quick-hide": function () { quickStep(quickHide(S)); },
     "quick-timer-start": function () {
       var r = quickTimerStart(S, Date.now());
@@ -3641,11 +3934,21 @@ function importGame(text) {
     var fn = ACTIONS[act];
     if (!fn) { return; }
     if (!GUARD_EXEMPT[act] && !guardOk()) { return; }
-    fn(t);
+    if (!stillCurrent()) { return; }
+    if (act === "save-copy" || act === "save-download" || act === "install-app" || act === "app-update") { fn(t); return; }
+    /* While another window is handing over its lock, preserve the exact
+       text submitted by this tap. Re-enable fields before rendering. */
+    var fields = !releaseLease && store.ok ? Array.from($("view").querySelectorAll("input:not(:disabled), textarea:not(:disabled), select:not(:disabled)")) : [];
+    fields.forEach(function (field) { field.disabled = true; });
+    withWriter(function () {
+      fields.forEach(function (field) { field.disabled = false; });
+      if (t.isConnected) { fn(t); }
+    });
   });
 
   document.addEventListener("change", function (e) {
     var t = e.target;
+    if (!stillCurrent() || !t) { return; }
     if (t.id === "room-photo") { var photo = t.files && t.files[0]; t.value = ""; beginRoomScan(photo); return; }
     if (t.name === "scan-target" && ui.roomDraft) {
       ui.roomDraft.scanTargets = (ui.roomDraft.scanTargets || []).filter(function (id) { return id !== t.value; });
@@ -3668,14 +3971,16 @@ function importGame(text) {
       reader.readAsText(f);
     } else if (t.name === "timer") {
       var v = Number(t.value);
-      if (TIMER_OPTIONS.indexOf(v) >= 0) { S.timerLen = v; save(); }
+      if (TIMER_OPTIONS.indexOf(v) >= 0) { withWriter(function () { S.timerLen = v; save(); }); }
     } else if (t.name === "default-timer") {
       var dv = Number(t.value);
       if (TIMER_OPTIONS.indexOf(dv) >= 0) {
-        S.defaultTimer = dv;
-        save();
-        var lbl = $("default-timer-value");
-        if (lbl) { lbl.textContent = dv + " sec"; }
+        withWriter(function () {
+          S.defaultTimer = dv;
+          save();
+          var lbl = $("default-timer-value");
+          if (lbl) { lbl.textContent = dv + " sec"; }
+        });
       }
     }
   });
@@ -3688,9 +3993,8 @@ function importGame(text) {
     else if (t.id === "room-custom-place" && ui.roomDraft) { ui.roomDraft.customPlace = t.value; }
     else if (t.id === "save-text") { ui.transferText = t.value; ui.transferDirty = !!t.value.trim(); }
     else if (t.id === "setup-party-name") {
-      S.partyName = t.value;
-      save();
-      updateSetupGate();
+      var name = t.value;
+      withWriter(function () { S.partyName = name; save(); updateSetupGate(); });
     } else if (t.id === "player-new-name") {
       ui.newName = t.value;
     } else if (t.id === "player-edit-name") {
@@ -3708,6 +4012,7 @@ function importGame(text) {
   });
 
   document.addEventListener("keydown", function (e) {
+    if (store.stale) { return; }
     if (!ui.confirm) {
       var tg = e.target;
       var id = tg && tg.id ? tg.id : "";
@@ -3715,36 +4020,36 @@ function importGame(text) {
       if (id === "player-edit-name") {
         if (e.key === "Enter") {
           e.preventDefault();
-          if (ui.editIndex !== null && guardOk()) { doPlayerSave(ui.editIndex); }
+          if (ui.editIndex !== null && guardOk()) { withWriter(function () { doPlayerSave(ui.editIndex); }); }
         } else if (e.key === "Escape") {
           e.preventDefault();
           ACTIONS["player-cancel"](tg);
         }
       } else if (id === "player-new-name" && e.key === "Enter") {
         e.preventDefault();
-        if (guardOk()) { doPlayerAdd(); }
+        if (guardOk()) { withWriter(function () { doPlayerAdd(); }); }
       } else if (id === "task-edit-text") {
         if (e.key === "Enter") {
           e.preventDefault();
-          if (ui.taskEdit !== null && guardOk()) { doTaskSave(); }
+          if (ui.taskEdit !== null && guardOk()) { withWriter(function () { doTaskSave(); }); }
         } else if (e.key === "Escape") {
           e.preventDefault();
           ACTIONS["task-cancel"](tg);
         }
       } else if (id === "task-new-text" && e.key === "Enter") {
         e.preventDefault();
-        if (guardOk()) { doTaskAdd(); }
+        if (guardOk()) { withWriter(function () { doTaskAdd(); }); }
       } else if (id === "own-task-text") {
         if (e.key === "Enter") {
           e.preventDefault();
-          if (guardOk()) { doOwnTaskSave(); }
+          if (guardOk()) { withWriter(function () { doOwnTaskSave(); }); }
         } else if (e.key === "Escape") {
           e.preventDefault();
           ACTIONS["own-task-cancel"](tg);
         }
       } else if (id === "party-name-input" && e.key === "Enter") {
         e.preventDefault();
-        if (guardOk()) { doPartyNameSave(); }
+        if (guardOk()) { withWriter(function () { doPartyNameSave(); }); }
       } else if (id === "setup-party-name" && e.key === "Enter") {
         e.preventDefault();
         var nx = $("player-new-name");
@@ -3764,20 +4069,21 @@ function importGame(text) {
 
   function syncRoundTimer() {
     if (roundTimer !== null) { clearInterval(roundTimer); roundTimer = null; }
-    if (!document.hidden && isLiveAnywhere()) { roundTimer = setInterval(function () { tick(false); }, 250); }
+    if (!store.stale && !document.hidden && isLiveAnywhere()) { roundTimer = setInterval(function () { tick(false); }, 250); }
   }
   document.addEventListener("visibilitychange", function () {
     clearBonusTimer();
     syncRoundTimer();
-    if (document.hidden) { releaseWake(); return; }
-    if (!document.hidden) {
+    if (document.hidden) { yieldWriter(); releaseWake(); return; }
+    if (!document.hidden && stillCurrent()) {
+      repairMirror();
       tick(true);
       if (wake.lock && wake.lock.released) { wake.lock = null; }
       syncWake();
       syncBonusTimer();
     }
   });
-  window.addEventListener("pageshow", function () { tick(true); });
+  window.addEventListener("pageshow", function () { if (stillCurrent()) { repairMirror(); tick(true); if (writerChannel && !document.hidden) { withWriter(function () {}); } } });
 
   if (!store.ok) { markStorageBad(); }
   render();
@@ -3793,7 +4099,7 @@ function importGame(text) {
     return "A new version is ready. Your saved game stays on this device.";
   }
   function canApplyUpdate() {
-    return store.ok && !isLiveAnywhere() && !quickBlocked(S) && !ui.roomOpen && !ui.confirm && !ui.transferDirty && ui.editIndex === null && ui.taskEdit === null && !ui.ownOpen && !ui.newName && !ui.taskNew && (ui.partyDraft === null || ui.partyDraft === S.partyName);
+    return store.ok && !store.stale && !isLiveAnywhere() && !quickBlocked(S) && !ui.roomOpen && !ui.confirm && !ui.transferDirty && ui.editIndex === null && ui.taskEdit === null && !ui.ownOpen && !ui.newName && !ui.taskNew && (ui.partyDraft === null || ui.partyDraft === S.partyName);
   }
   function syncUpdateNotice() {
     var notice = $("update-notice");
