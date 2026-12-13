@@ -1,6 +1,6 @@
 'use strict';
 const SCOPE_KEY = encodeURIComponent(new URL(self.registration.scope).pathname);
-const CACHE = 'task-challenge-app-' + SCOPE_KEY + '-f6d8ca94a9552053';
+const CACHE = 'task-challenge-app-' + SCOPE_KEY + '-6b07c48606e7d64c';
 const SCANNER_CACHE = 'task-challenge-scanner-' + SCOPE_KEY + '-e9c2e20ca4ab63a4';
 const SCANNER_HASHES = JSON.parse('{"vision-bundle.mjs":"40f4123dfcd75cfa58add046919cc6f52fde66f009ff582997c09ba54c6ba27c","scan-wasm.js":"927def7b465c51b86e4b3060f93646aca4e27121f4b8fc0483786e407ea9cf1f","scan-wasm.wasm":"3821ea9b1f7fb8c549ef2a064ef5c85750bf375c545a49fd6eea0df44a95f1f4","room-detector.tflite":"4b59100025bea1235a84c1038879a6cccc9f6c49f5e41144e91e74d99e780993","ort.wasm.min.js":"65e09376df69107e881b5c34d2d37aed333a366b6d941073ec518168e269b87d","ort-wasm-simd-threaded.mjs":"30dd851d9c00622940500f71ddd2ff8820c5cb65270816080175b958705385a8","ort-wasm-simd-threaded.wasm":"71aef04959c5c1b6de461b6538e2058e306610034a85aad2742d0c7fd4533fe4","room-dfine-nano.onnx":"5dca767237986666c7ba4488c1ae839c2fe5bf0dbfa24c5238840a47eb496578","onnxruntime-LICENSE.txt":"2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c","onnxruntime-ThirdPartyNotices.txt":"e9e90971a8e75a9a8ac0c6412e29c1202d079998389915aa485f46c816c3b4cc"}');
 const SCANNER_GROUPS = JSON.parse('{"primary":["ort.wasm.min.js","ort-wasm-simd-threaded.mjs","ort-wasm-simd-threaded.wasm","room-dfine-nano.onnx"],"fallback":["vision-bundle.mjs","scan-wasm.js","scan-wasm.wasm","room-detector.tflite"]}');

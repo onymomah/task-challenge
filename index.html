@@ -431,6 +431,10 @@ fieldset.seg{position:relative}
 .scr-win,.scr-miss{gap:6px;padding:12px}.scr-win .bigicon,.scr-miss .bigicon{width:64px;height:64px;font-size:2.5rem}.scr-win .points .pt-num,.scr-miss .points .pt-num{font-size:3rem}
 .setup-title{margin:0;font-family:var(--font-display);font-weight:400;font-size:clamp(2.2rem,12vw,3.2rem);line-height:1;letter-spacing:.03em;text-transform:uppercase;color:var(--gold);text-shadow:3px 3px 0 var(--gold-edge)}
 .quick-task-card .custom-task{font-size:clamp(1.25rem,5.5vw,1.6rem)}
+.task-filter{width:100%;text-align:left}.task-filter summary{min-height:44px;padding:10px 4px;cursor:pointer;color:var(--gold);font-weight:800;text-align:center}
+.filter-list{display:grid;gap:6px}.filter-choice{display:grid;grid-template-columns:1fr auto;gap:3px 10px;align-items:center;width:100%;min-height:48px;padding:9px 12px;color:var(--text);background:var(--card);border:2px solid var(--line);border-radius:var(--r-sm);text-align:left;font:inherit;font-weight:800;cursor:pointer}
+.filter-choice[aria-pressed="true"]{border-color:var(--gold)}.filter-choice small{grid-column:1/-1;font-size:.85rem;font-weight:500;line-height:1.3;color:var(--muted)}.filter-count{color:var(--gold);font-variant-numeric:tabular-nums}
+.filter-hint,.filter-status{padding:4px 0 8px;color:var(--muted);font-size:.9rem;text-align:center}.btn:disabled,.btn-start:disabled{opacity:.6;cursor:default}
 .cast-options summary{min-height:44px;cursor:pointer;padding:10px 0;text-align:center;font-weight:800;color:var(--muted)}.cast-options>div{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.cast-options button[aria-pressed="true"]{border-color:var(--gold);color:var(--gold)}
 .field{display:grid;gap:6px}
 .field label{font-family:var(--font-display);font-size:1.05rem;letter-spacing:.08em;text-transform:uppercase;color:var(--pink-2)}
@@ -1038,6 +1042,7 @@ function resetGame(state) {
   d.customTasks = customList(state).slice();
   d.hiddenTasks = hiddenList(state).slice();
   if (state.roomSetup) { d.roomSetup = cleanRoomSetup(state.roomSetup); }
+  copyTaskFilters(state, d);
   if (state.casualCast) { d.casualCast = state.casualCast; }
   if (Array.isArray(state.casualUsed)) { d.casualUsed = state.casualUsed.slice(); }
   return d;
@@ -1051,6 +1056,7 @@ function newParty(state) {
   d.customTasks = customList(state).slice();
   d.hiddenTasks = hiddenList(state).slice();
   if (state.roomSetup) { d.roomSetup = cleanRoomSetup(state.roomSetup); }
+  copyTaskFilters(state, d);
   if (state.casualCast) { d.casualCast = state.casualCast; }
   if (Array.isArray(state.casualUsed)) { d.casualUsed = state.casualUsed.slice(); }
   return d;
@@ -1379,6 +1385,7 @@ function sanitizeState(raw) {
   if (d.step !== "live") { d.endAt = null; }
   d.queuedNext = turnSteps.indexOf(d.step) >= 0 ? toInt(raw.queuedNext, 0, n - 1, null) : null;
   if (raw.roomSetup && typeof raw.roomSetup === "object" && !Array.isArray(raw.roomSetup)) { d.roomSetup = cleanRoomSetup(raw.roomSetup); }
+  copyTaskFilters(raw, d);
   if (raw.casualCast === "pair" || raw.casualCast === "trio") { d.casualCast = raw.casualCast; }
   if (Array.isArray(raw.casualUsed)) { d.casualUsed = toStrList(raw.casualUsed, casualDeck(d).map(function (m) { return m.id; })); }
   /* Quick Play fields are added only when the save has them, so a save
@@ -1542,7 +1549,15 @@ var CAST_SCENES = [
   {id:"trio-cup", cast:"trio", objects:["cup"], text:"On three, a reporter holds the empty cup as a microphone, a racer mimes crossing the finish and a spectator waves a pretend flag."},
   {id:"trio-book", cast:"trio", objects:["book"], text:"On three, the chef reads the book as a recipe, an assistant stirs pretend soup and the food critic reacts to the first imaginary bite."},
   {id:"trio-remote-tv", cast:"trio", objects:["remote","tv"], text:"On three, a director points at the remote, a singer faces the TV and a drummer plays. Freeze mid-note when the director claps."},
-  {id:"trio-chair", cast:"trio", locations:["chair"], text:"On three, a pilot steers from the chair, a lookout scans the sky and an announcer mimes a landing. All salute on touchdown."}
+  {id:"trio-chair", cast:"trio", locations:["chair"], text:"On three, a pilot steers from the chair, a lookout scans the sky and an announcer mimes a landing. All salute on touchdown."},
+  {"id":"pair-find-distance","cast":"pair","text":"One finds a real object nearby. The other looks for one farther away. Both point to their finds and freeze."},
+  {"id":"pair-find-hum","cast":"pair","text":"One secretly picks a visible object and hums louder as their partner looks closer to it. The partner searches, then points to the find."},
+  {"id":"pair-find-duet","cast":"pair","text":"Each singer finds a different real object that could be a pretend microphone. Leave both in place and mime a duet toward your finds."},
+  {"id":"trio-find-distance","cast":"trio","text":"On three, one scout looks for an object nearby, one looks for an object across the room and a referee signals near and far. Point to both finds."},
+  {"id":"trio-find-hum","cast":"trio","text":"On three, a guide hums louder as a scout looks closer to a secretly chosen object. The scout points to a guess. A referee claps when the guide nods."},
+  {"id":"trio-find-band","cast":"trio","text":"On three, a drummer, guitarist and singer each find a real object to stand in for their instrument or microphone. Leave it there and mime a concert."},
+  {"id":"trio-height-parade","cast":"trio","text":"On three, the shortest takes the front, the tallest takes the back and the third person fills the middle. Break ties any way. All salute."},
+  {"id":"pair-place-swap","cast":"pair","text":"Two guards stand a step apart facing opposite ways. Clap together, walk past each other to swap spots, then turn and salute each other."}
 ];
 
 /* Each role can be acted from one spot. Fragile and personal items stay put. */
@@ -1639,6 +1654,300 @@ function customRoomMission(room, cast, legacy) {
   }
   return {id:id, text:text, objects:item ? ["customObject"] : [], locations:place ? ["customPlace"] : [], kind:"custom-room"};
 }
+var TASK_FILTER_TYPES = [
+  {"id":"all","label":"All tasks","description":"Mix every available task type."},
+  {"id":"find","label":"Find an object","description":"Search for a real item by color, shape, feel, distance or a clue from another player."},
+  {"id":"point","label":"Point out a room feature","description":"Point toward a real object or place, such as a clock, table or doorway."},
+  {"id":"prop","label":"Touch or handle an object","description":"Touch, carry, wear, fold, pass or place a real item."},
+  {"id":"move","label":"Move, gesture or pose","description":"Make a shape with your body, take steps, dance, freeze or hold a pose."},
+  {"id":"line","label":"Line up or sort people","description":"Make a row or a queue, or put people in order by height."},
+  {"id":"position","label":"Choose spots or swap places","description":"Stand or sit beside, behind, between or opposite other people, or switch places with them."},
+  {"id":"mirror","label":"Copy a move","description":"Copy another person's gesture, pose or series of movements."},
+  {"id":"roles","label":"Trade roles","description":"Switch parts with another player and act out each other's jobs."},
+  {"id":"scene","label":"Act out a part","description":"Play a character, mime something imaginary or use an object as a pretend prop."},
+  {"id":"connect","label":"Give, help or greet someone","description":"Hand something to another person, do them a service or exchange a greeting."},
+  {"id":"family","label":"Family tasks","description":"Tasks your family wrote or edited in the task list."}
+];
+var QUICK_TASK_TYPES = {
+  "people-middle-reverse": ["position","move"],
+  "people-bunny-swap": ["position","mirror","move","roles"],
+  "people-face-frame": ["position","move"],
+  "people-height-line": ["line","position","move"],
+  "people-double-point": ["position","move"],
+  "people-center-point": ["position","move"],
+  "people-three-fingers": ["move"],
+  "people-wings": ["line","position","move"],
+  "pillow-chair-lap": ["prop"],
+  "pillow-sofa-between": ["position","prop","point"],
+  "book-sofa-audience": ["prop"],
+  "cup-chair-crown": ["prop","move"],
+  "cup-napkin-serve": ["prop","connect"],
+  "paper-cup-table": ["prop"],
+  "spoon-cup-chair": ["prop"],
+  "blanket-sofa-pair": ["prop","position"],
+  "ball-chair-under": ["prop"],
+  "cup-doorway-gift": ["prop","connect"],
+  "paper-doorway-sign": ["prop"],
+  "book-cup-shelf": ["prop","point"],
+  "hat-chair-pillow": ["prop"],
+  "hat-sofa-pair": ["prop","position","point"],
+  "napkin-bookmark": ["prop","connect"],
+  "paper-fan-two": ["prop","connect"],
+  "spoon-book-chair": ["prop","scene"],
+  "pillow-table-chair": ["prop","point"],
+  "remote-tv-freeze": ["scene","point","move"],
+  "book-clock-late": ["scene","prop","point","move"],
+  "clock-spoon-pendulum": ["scene","prop","point","move"],
+  "vase-plant-bouquet": ["scene","point","position","move"],
+  "bottle-bowl-soup": ["scene","prop","point"],
+  "ball-bench-sub": ["scene","point","prop","connect","mirror"],
+  "book-bowl-recipe": ["scene","point","prop","move"],
+  "toy-chair-award": ["scene","point","move"],
+  "laptop-cup-interview": ["scene","prop","point"],
+  "vase-paper-museum": ["scene","prop","point"],
+  "bottle-chair-launch": ["scene","point","move"],
+  "clock-bench-bus": ["scene","line","position","point"],
+  "toy-book-story": ["scene","prop","point","mirror"],
+  "hat-plant-tour": ["scene","prop","point","move"],
+  "remote-sofa-rewind": ["scene","position","point","move"],
+  "scan.book": ["prop","scene"],
+  "scan.chair": ["move","connect"],
+  "scan.cup": ["prop","scene","move"],
+  "scan.ball": ["prop","move"],
+  "scan.spoon": ["prop","scene","move"],
+  "scan.sofa": ["position","move"],
+  "scan.table": ["position","point","move"],
+  "scan.bottle": ["point","move"],
+  "scan.vase": ["point","move"],
+  "scan.clock": ["point","move"],
+  "scan.plant": ["point","move","position"],
+  "scan.tv": ["point","move"],
+  "scan.remote": ["point","move"],
+  "scan.laptop": ["point","move"],
+  "scan.bowl": ["point","mirror","move","position"],
+  "scan.bench": ["point","move"],
+  "scan.toy": ["point","move"],
+  "pair-suitcase": ["scene"],
+  "pair-news": ["scene"],
+  "pair-mirror": ["scene","mirror"],
+  "pair-photo": ["scene","move"],
+  "pair-magic": ["scene"],
+  "pair-pizza": ["scene"],
+  "pair-pillow": ["scene","prop","connect"],
+  "pair-hat": ["scene","prop","roles"],
+  "pair-cup": ["scene","prop","move"],
+  "pair-book": ["scene","prop"],
+  "pair-remote-tv": ["scene","point"],
+  "pair-chair": ["scene","move"],
+  "trio-band": ["scene","move"],
+  "trio-popcorn": ["scene"],
+  "trio-parade": ["scene"],
+  "trio-aquarium": ["scene","move"],
+  "trio-rockets": ["scene","move"],
+  "trio-bakery": ["scene","move"],
+  "trio-hat": ["scene","prop"],
+  "trio-pillow": ["scene","prop"],
+  "trio-cup": ["scene","prop"],
+  "trio-book": ["scene","prop"],
+  "trio-remote-tv": ["scene","point"],
+  "trio-chair": ["scene","move"],
+  "pair.scene.paper": ["scene","prop","move","roles"],
+  "trio.scene.paper": ["scene","prop","move"],
+  "pair.scene.napkin": ["scene","prop","roles"],
+  "trio.scene.napkin": ["scene","prop"],
+  "pair.scene.ball": ["scene","prop","roles"],
+  "trio.scene.ball": ["scene","prop"],
+  "pair.scene.spoon": ["scene","prop","roles"],
+  "trio.scene.spoon": ["scene","prop"],
+  "pair.scene.blanket": ["scene","prop","roles"],
+  "trio.scene.blanket": ["scene","prop"],
+  "pair.scene.table": ["scene","roles"],
+  "trio.scene.table": ["scene"],
+  "pair.scene.sofa": ["scene","position","roles"],
+  "trio.scene.sofa": ["scene","position"],
+  "pair.scene.floor": ["scene","roles"],
+  "trio.scene.floor": ["scene"],
+  "pair.scene.doorway": ["scene","point","roles"],
+  "trio.scene.doorway": ["scene","point"],
+  "pair.scene.shelf": ["scene","roles"],
+  "trio.scene.shelf": ["scene"],
+  "pair.scene.bottle": ["scene","point","roles"],
+  "trio.scene.bottle": ["scene","point"],
+  "pair.scene.vase": ["scene","roles"],
+  "trio.scene.vase": ["scene"],
+  "pair.scene.clock": ["scene","point","roles"],
+  "trio.scene.clock": ["scene","point"],
+  "pair.scene.plant": ["scene","point","roles"],
+  "trio.scene.plant": ["scene","point"],
+  "pair.scene.tv": ["scene","roles"],
+  "trio.scene.tv": ["scene"],
+  "pair.scene.remote": ["scene","roles"],
+  "trio.scene.remote": ["scene"],
+  "pair.scene.laptop": ["scene","roles"],
+  "trio.scene.laptop": ["scene"],
+  "pair.scene.bowl": ["scene","roles"],
+  "trio.scene.bowl": ["scene"],
+  "pair.scene.bench": ["scene","point","roles"],
+  "trio.scene.bench": ["scene","point"],
+  "pair.scene.toy": ["scene","roles"],
+  "trio.scene.toy": ["scene"],
+  "pair-find-distance": ["find","point","move"],
+  "pair-find-hum": ["find","point"],
+  "pair-find-duet": ["find","scene"],
+  "trio-find-distance": ["find","point"],
+  "trio-find-hum": ["find","point"],
+  "trio-find-band": ["find","scene"],
+  "trio-height-parade": ["line","position","move"],
+  "pair-place-swap": ["position","move","scene"]
+};
+var CUSTOM_ROOM_TYPES = {
+  "party": ["scene","point"],
+  "pair": ["scene","point"],
+  "trio": ["scene"],
+  "trioBoth": ["scene","point"],
+  "legacy": ["point","move"]
+};
+var SCORED_TYPES = {
+  "Sit in a specific chair chosen by the group.": ["move"],
+  "Pick up a pillow and place it on the couch.": ["prop"],
+  "Give someone a high-five.": ["connect"],
+  "Put on sunglasses.": ["prop"],
+  "Pick up a napkin and hand it to someone.": ["prop","connect"],
+  "Touch the birthday sign.": ["prop"],
+  "Put a pillow on the floor.": ["prop"],
+  "Stand next to {guest}.": ["position"],
+  "Make a heart shape with your hands.": ["move"],
+  "Spin exactly two times.": ["move"],
+  "Sit on the floor.": ["move"],
+  "Pick up a cup and place it on a table.": ["prop"],
+  "Give someone a fist bump.": ["connect"],
+  "Put your hands on your head.": ["move"],
+  "Walk backward three steps.": ["move"],
+  "Pretend to take a selfie.": ["scene"],
+  "Point both thumbs toward yourself.": ["move"],
+  "Touch something gold.": ["find","prop"],
+  "Touch something pink.": ["find","prop"],
+  "Pick up a blanket and fold it once.": ["prop"],
+  "Stand beside two people.": ["position"],
+  "Make peace signs with both hands.": ["move"],
+  "Pretend to sing into an imaginary microphone.": ["scene"],
+  "Give someone a thumbs-up.": ["move","connect"],
+  "Place both hands on a table.": ["prop"],
+  "Pretend to bow after a performance.": ["scene","move"],
+  "Find a pillow and hug it.": ["find","prop"],
+  "Stand behind a chair.": ["move"],
+  "Tap the top of a chair three times.": ["prop","move"],
+  "Pretend to take a picture of the group.": ["scene"],
+  "Hold up the number 10 using your fingers.": ["move"],
+  "Do one slow-motion dance move.": ["move"],
+  "Pretend to blow out birthday candles.": ["scene"],
+  "Put your hands together like you are praying.": ["move"],
+  "Pretend to be freezing cold.": ["scene"],
+  "Walk like you are on a fashion runway.": ["scene","move"],
+  "Pick up something soft and hold it over your head.": ["find","prop"],
+  "Sit beside someone wearing black.": ["position"],
+  "Find something circular and touch it.": ["find","prop"],
+  "Pretend to be a sleepy koala.": ["scene"],
+  "Touch a balloon.": ["prop"],
+  "Wave at the whole group like a movie star.": ["scene","move","connect"],
+  "Wave at someone with both hands.": ["move","connect"],
+  "Stand on one foot for three seconds.": ["move"],
+  "Walk like a robot for three steps.": ["scene","move"],
+  "Pretend to catch a giant invisible butterfly.": ["scene"],
+  "Pretend to be a T. rex with tiny arms.": ["scene","move"],
+  "Pick up a pillow and hold it behind your back.": ["prop"],
+  "Touch something blue.": ["find","prop"],
+  "Touch something purple.": ["find","prop"],
+  "Touch something green.": ["find","prop"],
+  "Touch something yellow.": ["find","prop"],
+  "Touch a wall.": ["prop"],
+  "Freeze like a statue for three seconds.": ["scene","move"],
+  "Do a tiny happy dance.": ["move"],
+  "Pick up a paper plate and hold it up high.": ["prop"],
+  "Pretend to be a cat stretching.": ["scene","move"],
+  "Pretend to play air guitar.": ["scene"],
+  "Pretend to drum on your knees.": ["scene","move"],
+  "Tap a rhythm on a table with both hands.": ["prop","move"],
+  "Sit on the couch.": ["move"],
+  "Stand next to the couch.": ["move"],
+  "Put a napkin on a table.": ["prop"],
+  "Stack two cups on a table.": ["prop"],
+  "Pick up a blanket and wrap it around your shoulders.": ["prop"],
+  "Sit down and put a pillow on your lap.": ["prop"],
+  "Waddle like a penguin for three steps.": ["scene","move"],
+  "Pretend to put on a crown.": ["scene"],
+  "Pretend to open a gift and look amazed.": ["scene"],
+  "Strike a superhero pose.": ["scene","move"],
+  "Hold a napkin like a flag and wave it.": ["prop","scene","move"],
+  "Pretend to zip your lips and lock them.": ["scene","move"],
+  "Play peek-a-boo with your hands.": ["move"],
+  "Hold up the number 3 using your fingers.": ["move"],
+  "Pretend to be a lion with a big mane.": ["scene"]
+};
+var PRACTICE_TYPES = {
+  "Touch your nose.": ["move"],
+  "Clap twice.": ["move"],
+  "Sit in the closest chair.": ["move"],
+  "Put both hands in the air.": ["move"],
+  "Turn around once.": ["move"],
+  "Touch something white.": ["find","prop"],
+  "Stand beside the tallest person.": ["position"],
+  "Pick up a pillow.": ["prop"],
+  "Wave hello.": ["move","connect"],
+  "Touch your shoulders.": ["move"],
+  "Pat your head.": ["move"],
+  "Wiggle your fingers.": ["move"],
+  "Touch your toes.": ["move"],
+  "Cross your arms.": ["move"],
+  "Tap your knees twice.": ["move"],
+  "Take two steps forward.": ["move"],
+  "Take one step backward.": ["move"],
+  "Touch your ears.": ["move"],
+  "Stomp one foot.": ["move"],
+  "Open your hands wide.": ["move"]
+};
+
+/* Each built-in is classified by its actual instructions. Family wording stays private
+   and unclassified. These tags describe the action independently of room and cast. */
+function typeForMission(m, state) {
+  if (m.kind === "family") { return ["family"]; }
+  if (m.kind === "custom-room") {
+    if (/^room\.custom\.(object|place|both)$/.test(m.id)) { return CUSTOM_ROOM_TYPES.legacy; }
+    var cast = state.casualCast || "party";
+    return cast === "trio" && m.objects.length && m.locations.length ? CUSTOM_ROOM_TYPES.trioBoth : CUSTOM_ROOM_TYPES[cast];
+  }
+  return QUICK_TASK_TYPES[m.id] || [];
+}
+function typeForText(t, state, practice) {
+  if (practice) { return PRACTICE_TYPES[t] || []; }
+  return customList(state).includes(t) ? ["family"] : SCORED_TYPES[t] || [];
+}
+function taskFilterType(key) {
+  return TASK_FILTER_TYPES.find(function (type) { return type.id === key; }) || TASK_FILTER_TYPES[0];
+}
+function copyTaskFilters(source, dest) {
+  ["quickFilter","scoreFilter","practiceFilter"].forEach(function (key) {
+    var id = taskFilterType(source[key]).id;
+    if (id !== "all" && !(key === "practiceFilter" && id === "family")) { dest[key] = id; }
+  });
+}
+function matchesType(tags, type) {
+  return !type || type === "all" || tags.includes(type);
+}
+function quickMatches(state, deck) {
+  return deck.filter(function (m) { return matchesType(typeForMission(m, state), state.quickFilter); });
+}
+function scoredPool(state, player) {
+  return activeTasks(state).filter(function (text) { return taskAllowedFor(text, player, state.birthday); });
+}
+function textMatches(state, pool, type, practice) {
+  return pool.filter(function (t) { return matchesType(typeForText(t, state, practice), type); });
+}
+/* An exhausted filter starts a new cycle only for its own cards. */
+function keepOtherHistory(used, pool, drawn) {
+  return (used || []).filter(function (item) { return !pool.includes(item); }).concat(drawn);
+}
+
 function currentCasualMission(state, id) {
   var mission = casualDeck(state).find(function (m) { return m.id === id; });
   if (!mission && /^room\.custom\.(object|place|both)$/.test(id)) {
@@ -1679,8 +1988,14 @@ function casualDeck(state) {
 }
 function casualDraw(state, rng, preferRoom, addedItems) {
   var s = cloneState(state);
-  var deck = casualDeck(s);
-  if (!deck.length) { return { ok: false, error: "No tasks are ready. Check your room choices." }; }
+  var full = casualDeck(s);
+  var deck = quickMatches(s, full);
+  if (!deck.length) {
+    var ready = newQuick(s);
+    if (s.quick) { ready.len = s.quick.len; }
+    s.quick = ready;
+    return { ok: true, state: s };
+  }
   var ids = deck.map(function (m) { return m.id; });
   var used = toStrList(s.casualUsed, ids);
   var previous = s.quick && deck.find(function (m) { return m.id === s.quick.taskId; });
@@ -1712,13 +2027,14 @@ function casualDraw(state, rng, preferRoom, addedItems) {
   }
   var firstVisit = !s.casualCast && !s.quick && !used.length && !s.roomSetup && !s.setupDone && !setupHasEntries(s);
   function firstPair(pool) {
-    var pairs = pool.filter(function (id) { return id.indexOf("pair-") === 0; });
+    var pairs = pool.filter(function (id) { return id.indexOf("pair-") === 0 && !QUICK_TASK_TYPES[id].includes("find"); });
     return pairs.length ? pairs : pool;
   }
   var draw = drawFromDeck(ids, used, rng, useRoom ? chooseRoomTask : firstVisit ? firstPair : null);
   var mission = deck.filter(function (m) { return m.id === draw.item; })[0];
   var len = s.quick && TIMER_OPTIONS.indexOf(s.quick.len) >= 0 ? s.quick.len : s.defaultTimer;
-  s.casualUsed = draw.used;
+  var known = toStrList(s.casualUsed, full.map(function (m) { return m.id; }));
+  s.casualUsed = keepOtherHistory(known, ids, draw.used);
   s.quick = { step: "secret", task: mission.text, endAt: null, len: len, done: null, bank: "casual-v1", taskId: mission.id };
   return { ok: true, state: s };
 }
@@ -2391,6 +2707,7 @@ function importGame(text) {
 
   /* Section: Play tab */
   function renderLobby() {
+    var filter = filterView("score");
     var nm = S.roster[S.selected];
     var len = Array.from(S.partyName).length;
     var plateCls = len > 30 ? " xl" : (len > 20 ? " lg" : "");
@@ -2403,7 +2720,8 @@ function importGame(text) {
       "<div id=\"next-up\" class=\"nextplate\"><span class=\"nstar\" aria-hidden=\"true\">" + svg("star") + "</span>" +
       "<div class=\"ntext\"><span class=\"nlbl\">NEXT UP: </span><strong class=\"nname\">" + esc(nm) + "</strong></div>" +
       "<span class=\"nstar\" aria-hidden=\"true\">" + svg("star") + "</span></div>" +
-      "<button type=\"button\" id=\"btn-start-turn\" class=\"btn-start\" data-act=\"start-turn\" aria-label=\"Start " + esc(nm) + "'s turn\">START</button>" +
+      "<button type=\"button\" id=\"btn-start-turn\" class=\"btn-start\" data-act=\"start-turn\"" + filter.disabled + " aria-label=\"Start " + esc(nm) + "'s turn\">START</button>" +
+      filter.html +
       (S.tipDone ? "" : "<p id=\"coach-tip\" class=\"coach\">Tap START, then hand the phone to the group.</p>") +
       (quickBlocked(S) ? "" : "<button type=\"button\" id=\"lobby-quick-play\" class=\"btn-quiet\" data-act=\"quick-play\">Quick Play: no names, no scores</button>") +
       "</section>";
@@ -2420,16 +2738,18 @@ function importGame(text) {
     var h;
 
     if (st === "out") {
+      var outFilter = filterView("score");
       h = "<section class=\"scr scr-out\" aria-labelledby=\"h-play\">" + stepper(st) +
         "<div class=\"bigicon bob\" aria-hidden=\"true\">🚪</div>" +
         "<h2 id=\"h-play\" class=\"shout\" tabindex=\"-1\" data-focus>PLAYER OUT!</h2>" +
         "<p class=\"lead\">" + n + ", leave the room and don't peek!</p>" +
         "<p class=\"small\">Wait until " + n + " is all the way out of sight.</p>" +
-        "<button type=\"button\" id=\"btn-reveal-task\" class=\"btn btn-gold\" data-act=\"reveal-task\">Player Is Out, Reveal Task</button></section>";
+        "<button type=\"button\" id=\"btn-reveal-task\" class=\"btn btn-gold\" data-act=\"reveal-task\"" + outFilter.disabled + ">Player Is Out, Reveal Task</button>" + outFilter.html + "</section>";
       return { html: strip + h, screen: "out" };
     }
 
     if (st === "secret") {
+      var secretFilter = filterView("score");
       /* No score strip here: this screen must look nothing like the others. */
       h = "<section class=\"scr scr-secret\" aria-labelledby=\"h-play\">" + stepper(st) +
         "<div class=\"hazard\"><span id=\"h-play\" tabindex=\"-1\" data-focus role=\"heading\" aria-level=\"2\">GROUP ONLY</span></div>" +
@@ -2440,8 +2760,8 @@ function importGame(text) {
         "<p class=\"task-text\" id=\"secret-task\">" + esc(taskText(S.task, guestName(S))) + "</p></div>" +
         (ui.ownOpen ? ownTaskFormHtml() :
           "<button type=\"button\" id=\"btn-use-task\" class=\"btn btn-gold\" data-act=\"use-task\">Use This Task</button>" +
-          "<button type=\"button\" id=\"btn-another-task\" class=\"btn btn-ghost\" data-act=\"another-task\">Give Us Another Task</button>" +
-          "<button type=\"button\" id=\"btn-write-task\" class=\"btn btn-ghost\" data-act=\"write-task\">Write Our Own Task</button>") +
+          "<button type=\"button\" id=\"btn-another-task\" class=\"btn btn-ghost\" data-act=\"another-task\"" + secretFilter.disabled + ">Give Us Another Task</button>" +
+          "<button type=\"button\" id=\"btn-write-task\" class=\"btn btn-ghost\" data-act=\"write-task\">Write Our Own Task</button>" + secretFilter.html) +
         "</section>";
       return { html: h, screen: "secret" };
     }
@@ -2684,7 +3004,9 @@ function importGame(text) {
     var gname = guestName(S);
     var n = pool.length;
     [ui.taskError, ui.taskMsg].forEach(function (x) { if (x && typeof x.at === "number" && x.at > n) { x.at = n; } });
+    var filter = filterView("browse");
     var rows = pool.map(function (t, i) {
+      if (!matchesType(typeForText(t, S, false), ui.browseFilter)) { return taskNotesHtml(i, true); }
       var shown = taskText(t, gname);
       var row;
       if (ui.taskEdit === t) {
@@ -2708,7 +3030,7 @@ function importGame(text) {
       "<label class=\"sr-only\" for=\"task-new-text\">New task</label>" +
       "<div class=\"addrow\"><input type=\"text\" id=\"task-new-text\" class=\"tf\" maxlength=\"" + MAX_TASK_LENGTH + "\" placeholder=\"Type a new task\" value=\"" + esc(ui.taskNew) + "\" autocomplete=\"off\" autocapitalize=\"sentences\" spellcheck=\"true\" enterkeyhint=\"done\">" +
       "<button type=\"button\" id=\"task-add\" class=\"btn btn-gold btn-sm\" data-act=\"task-add\">Add</button></div>" +
-      taskNotesHtml("add", false) +
+      taskNotesHtml("add", false) + filter.html +
       "<ul class=\"tlist\" id=\"task-list\">" + rows + "</ul>" +
       taskNotesHtml("end", false) +
       "<button type=\"button\" id=\"tasks-restore\" class=\"btn btn-ghost\" data-act=\"tasks-restore\">Restore Original Tasks</button>" +
@@ -2766,6 +3088,7 @@ function importGame(text) {
 
   /* Section: Practice page */
   function renderPractice() {
+    var filter = filterView("practice");
     var p = S.practice;
     var badge = "<span class=\"badge\">PRACTICE: scores are not affected</span>";
     var head = pageHead("Practice", "h-practice");
@@ -2779,7 +3102,7 @@ function importGame(text) {
       h = "<section aria-labelledby=\"h-practice\">" + head + "<div class=\"scr scr-practice\">" + badge +
         "<p class=\"lead\">Warm up with easy tasks. Use noises only to guide your guesser.</p>" +
         "<p class=\"small\">Practice never changes scores, turn order, or the real task deck.</p>" +
-        "<button type=\"button\" id=\"p-start\" class=\"btn btn-pink\" data-act=\"p-start\">Start Practice Round</button></div></section>";
+        "<button type=\"button\" id=\"p-start\" class=\"btn btn-pink\" data-act=\"p-start\"" + filter.disabled + ">Start Practice Round</button>" + filter.html + "</div></section>";
       return { html: h, screen: "practice" };
     }
     if (p.step === "reveal") {
@@ -2790,7 +3113,7 @@ function importGame(text) {
         "<p class=\"file\">TRAINING FILE</p><p class=\"mission\">THE MISSION:</p>" +
         "<p class=\"task-text\" id=\"practice-task\">" + esc(p.task) + "</p></div>" +
         "<button type=\"button\" id=\"p-use\" class=\"btn btn-gold\" data-act=\"p-use\">Use This Practice Task</button>" +
-        "<button type=\"button\" id=\"p-another\" class=\"btn btn-ghost\" data-act=\"p-another\">Give Us Another Task</button></section>";
+        "<button type=\"button\" id=\"p-another\" class=\"btn btn-ghost\" data-act=\"p-another\"" + filter.disabled + ">Give Us Another Task</button>" + filter.html + "</section>";
       return { html: h, screen: "secret" };
     }
     if (p.step === "hide") {
@@ -2814,8 +3137,8 @@ function importGame(text) {
       "<div class=\"bigicon\" aria-hidden=\"true\">" + (p.success ? "🎉" : "😅") + "</div>" +
       "<h3 class=\"shout shout-sm\" style=\"margin:0\">" + (p.success ? "NICE ONE!" : "TIME'S UP!") + "</h3>" +
       "<div class=\"reveal\"><span class=\"tag\">The practice task was</span><p class=\"task-text\" id=\"practice-result-task\">" + esc(p.task) + "</p></div>" +
-      "<button type=\"button\" id=\"p-again\" class=\"btn btn-pink\" data-act=\"p-again\">Practice Again</button>" +
-      "<button type=\"button\" id=\"p-finish\" class=\"btn btn-ghost\" data-act=\"p-finish\">Done Practicing</button></div></section>";
+      "<button type=\"button\" id=\"p-again\" class=\"btn btn-pink\" data-act=\"p-again\"" + filter.disabled + ">Practice Again</button>" +
+      "<button type=\"button\" id=\"p-finish\" class=\"btn btn-ghost\" data-act=\"p-finish\">Done Practicing</button>" + filter.html + "</div></section>";
     return { html: h, screen: "practice" };
   }
 
@@ -2923,6 +3246,44 @@ function importGame(text) {
     return { html: h, screen: "room" };
   }
 
+  function filterView(scope) {
+    var type = taskFilterType(scope === "browse" ? ui.browseFilter : S[scope + "Filter"]);
+    var pool;
+    var practice = scope === "practice";
+    if (scope === "quick") { pool = casualDeck(S); }
+    else if (scope === "score") { pool = scoredPool(S, S.step === "select" ? S.selected : S.current); }
+    else { pool = practice ? PRACTICE_TASKS : activeTasks(S); }
+    var counts = Object.create(null);
+    counts.all = pool.length;
+    pool.forEach(function (entry) {
+      var tags = scope === "quick" ? typeForMission(entry, S) : typeForText(entry, S, practice);
+      tags.forEach(function (id) { counts[id] = (counts[id] || 0) + 1; });
+    });
+    var total = counts[type.id] || 0;
+    var choices = TASK_FILTER_TYPES.filter(function (item) { return !(practice && item.id === "family"); });
+    var options = choices.map(function (item) {
+      var n = counts[item.id] || 0;
+      return '<button type="button" class="filter-choice" data-act="task-filter" data-scope="' + scope + '" data-type="' + item.id +
+        '" aria-pressed="' + (type.id === item.id) + '"><span>' + esc(item.label) + '</span><span class="filter-count">' + n +
+        '<span class="sr-only"> matching tasks</span></span><small>' + esc(item.description) + '</small></button>';
+    }).join("");
+    var summary = "Filter tasks: " + type.label;
+    var hint = scope === "browse" ? "Browse the scored task list. A task can fit more than one type." :
+      "Choose the type for your next task. A task can fit more than one type.";
+    var status = "";
+    if (!total) {
+      var guidance = scope === "quick" ? "Choose All tasks, change who is playing or update the room." :
+        scope === "browse" ? "Choose another type to see more tasks." : "Choose another type for the next task.";
+      status = '<p class="filter-status" role="status" id="' + scope + '-filter-status">No matching tasks. ' + guidance + '</p>';
+    } else if (type.id !== "all") {
+      status = '<p class="filter-status" id="' + scope + '-filter-status">' + (scope === "browse" ? "Showing " : "Next draw: ") +
+        total + (total === 1 ? " matching task." : " matching tasks.") + '</p>';
+    }
+    var html = '<details class="task-filter" id="' + scope + '-task-filter"><summary id="' + scope + '-filter-summary">' + esc(summary) +
+      '</summary><p class="filter-hint">' + hint + '</p><div class="filter-list">' + options + '</div></details>' + status;
+    return {html:html, disabled:total ? "" : " disabled"};
+  }
+
   function castOptions(busy) {
     var mode = S.casualCast || "party";
     var choices = {party:"Party mix", pair:"Two people", trio:"Three together"};
@@ -2945,23 +3306,24 @@ function importGame(text) {
   function renderQuick() {
     var q = S.quick;
     var busy = q.endAt !== null;
+    var filter = filterView("quick");
     var options = '<div class="quick-options"><button type="button" id="room-open" class="btn-quiet" data-act="room-open"' + (busy ? ' disabled' : '') + '>What is in the room?</button>' +
       castOptions(busy) + '<button type="button" id="competitive-open" class="btn-quiet" data-act="competitive-open"' + (busy ? ' disabled' : '') + '>Play with points</button>' +
       '<button type="button" class="btn-quiet" data-act="app-open">App and Saved Games</button></div>';
-    var next = '<button type="button" id="quick-next" class="btn btn-gold" data-act="quick-next">Next Task</button>';
+    var next = '<button type="button" id="quick-next" class="btn btn-gold" data-act="quick-next"' + filter.disabled + '>Next Task</button>';
     var h = '<section id="quick" class="quick-screen" data-quick-step="' + q.step + '" aria-labelledby="h-quick">';
     if (q.step === "ready") {
-      h += '<h1 id="h-quick" class="setup-title" tabindex="-1" data-focus>Ready to play?</h1><p class="lead">Get a task with no names or points.</p>' + next + options + '</section>';
+      h += '<h1 id="h-quick" class="setup-title" tabindex="-1" data-focus>Ready to play?</h1><p class="lead">Get a task with no names or points.</p>' + next + filter.html + options + '</section>';
       return { html: h, screen: "quick" };
     }
     if (q.step === "secret") {
       var card = q.bank === "casual-v1" ? currentCasualMission(S, q.taskId) : null;
-      var source = card && card.kind === "family" ? "Your task" : card && (card.objects.length || card.locations.length) ? "For your room" : q.bank === "casual-v1" ? "No props needed" : "Your saved task";
+      var source = card && card.kind === "family" ? "Your task" : card && (card.objects.length || card.locations.length) ? "For your room" : card && typeForMission(card, S).includes("find") ? "Use visible objects in your room" : q.bank === "casual-v1" ? "No props needed" : "Your saved task";
       h += '<p class="quick-label">TASK CHALLENGE</p><h1 id="h-quick" class="setup-title" tabindex="-1" data-focus>GROUP ONLY</h1>' +
         '<p class="small">' + (S.casualCast === "trio" ? "Choose one role each. Count to three and act at the same time." : S.casualCast === "pair" ? "Read together. Pick one role each and act it out." : "One guesser leaves the room. Choose willing helpers. Guide the guesser with sounds only.") + '</p>' +
         '<div class="quick-task-card"><p id="quick-task" class="task-text' + (card && card.kind === "custom-room" ? ' custom-task' : '') + '">' + esc(q.task) + '</p></div><p id="quick-source" class="hint">' + source + '</p>' +
-        '<button type="button" id="quick-another" class="btn btn-gold" data-act="quick-another">Next Task</button>' +
-        '<button type="button" id="quick-hide" class="btn btn-ghost" data-act="quick-hide">Hide Task</button>' + options + '</section>';
+        '<button type="button" id="quick-another" class="btn btn-gold" data-act="quick-another"' + filter.disabled + '>Next Task</button>' +
+        '<button type="button" id="quick-hide" class="btn btn-ghost" data-act="quick-hide">Hide Task</button>' + filter.html + options + '</section>';
       return { html: h, screen: "quick" };
     }
     var secret = q.done ? "" : hiddenMissionText(q);
@@ -2979,6 +3341,9 @@ function importGame(text) {
     h += next;
     if (!q.done) {
       h += '<button type="button" id="quick-got" class="btn btn-ghost" data-act="quick-got">They Got It</button>';
+    }
+    h += filter.html;
+    if (!q.done) {
       if (secret) { h += '<button type="button" id="quick-peek" class="btn-quiet" data-act="quick-peek">Host peek</button>'; }
       if (q.endAt === null) {
         h += '<details class="quick-timer-option"><summary>Optional timer: off</summary><button type="button" id="quick-timer-start" class="btn btn-ghost" data-act="quick-timer-start">Start a ' + q.len + ' Second Timer</button></details>';
@@ -3219,14 +3584,26 @@ function importGame(text) {
   }
 
   function drawRealTask() {
-    var d = drawTaskFor(S.usedTasks, S.current, undefined, S.birthday, activeTasks(S));
-    S.usedTasks = d.used;
+    var pool = textMatches(S, scoredPool(S, S.current), S.scoreFilter, false);
+    if (!pool.length) { return false; }
+    var d;
+    if (S.scoreFilter) {
+      d = drawFromDeck(pool, S.usedTasks);
+      S.usedTasks = keepOtherHistory(S.usedTasks, pool, d.used);
+    } else {
+      d = drawTaskFor(S.usedTasks, S.current, undefined, S.birthday, activeTasks(S));
+      S.usedTasks = d.used;
+    }
     S.task = d.item;
+    return true;
   }
   function drawPracticeTask() {
-    var d = drawFromDeck(PRACTICE_TASKS, S.usedPractice);
-    S.usedPractice = d.used;
+    var pool = textMatches(S, PRACTICE_TASKS, S.practiceFilter, true);
+    if (!pool.length) { return false; }
+    var d = drawFromDeck(pool, S.usedPractice);
+    S.usedPractice = keepOtherHistory(S.usedPractice, pool, d.used);
     S.practice.task = d.item;
+    return true;
   }
 
   function resetDrafts() {
@@ -3498,11 +3875,12 @@ function importGame(text) {
       render();
     },
     "start-turn": function () {
+      if (!textMatches(S, scoredPool(S, S.selected), S.scoreFilter, false).length) { return; }
       startTurn(S, S.selected);
       go();
     },
     "reveal-task": function () {
-      drawRealTask();
+      if (!drawRealTask()) { render(); return; }
       closeOwnTask();
       S.step = "secret";
       go();
@@ -3521,7 +3899,7 @@ function importGame(text) {
       render();
     },
     "another-task": function () {
-      drawRealTask();
+      if (!drawRealTask()) { render(); return; }
       ui.resetScroll = false;
       save();
       render();
@@ -3826,14 +4204,14 @@ function importGame(text) {
       if (c && c.run) { c.run(); }
     },
     "p-start": function () {
-      drawPracticeTask();
+      if (!drawPracticeTask()) { render(); return; }
       S.practice.step = "reveal";
       S.practice.success = null;
       go();
     },
     "p-use": function () { S.practice.step = "hide"; go(); },
     "p-another": function () {
-      drawPracticeTask();
+      if (!drawPracticeTask()) { render(); return; }
       save();
       render();
     },
@@ -3847,7 +4225,7 @@ function importGame(text) {
     "p-got": function () { sfx("win"); endPractice(true); },
     "p-skip": function () { sfx("miss"); endPractice(false); },
     "p-again": function () {
-      drawPracticeTask();
+      if (!drawPracticeTask()) { render(); return; }
       S.practice.step = "reveal";
       S.practice.success = null;
       go();
@@ -3872,6 +4250,20 @@ function importGame(text) {
       save();
       render();
       announce("New challenge ready.");
+    },
+    "task-filter": function (button) {
+      var scope = button.getAttribute("data-scope");
+      var type = taskFilterType(button.getAttribute("data-type"));
+      if (scope === "browse") { ui.browseFilter = type.id; }
+      else if (scope === "quick" || scope === "score" || scope === "practice") {
+        if (type.id === "all") { delete S[scope + "Filter"]; }
+        else { S[scope + "Filter"] = type.id; }
+        save();
+      } else { return; }
+      ui.focusId = scope + "-filter-summary";
+      render();
+      var status = $(scope + "-filter-status");
+      announce(type.label + ". " + (status ? status.textContent : scope === "browse" ? "Showing all tasks." : "Applies to the next draw."));
     },
     "quick-cast": function (button) {
       var cast = button.getAttribute("data-cast");
