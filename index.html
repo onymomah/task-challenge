@@ -425,7 +425,7 @@ fieldset.seg{position:relative}
 .editor h4{margin:0;display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-family:var(--font-display);font-weight:400;font-size:1.1rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
 .editor h4 span{color:var(--pink-2)}
 .hint{margin:0;font-size:.9rem;font-weight:700;color:var(--muted)}
-.room-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.room-choice{display:flex;align-items:center;gap:6px;min-height:56px;padding:6px;border:2px solid var(--line);border-radius:var(--r-sm);background:var(--card);font-size:.9rem;font-weight:800}.room-choice input{width:44px;height:44px;flex:none;margin:0;accent-color:var(--gold)}.room-actions{position:sticky;top:0;z-index:2;display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:6px 0;background:var(--bg)}.room-section{display:grid;gap:10px}.room-section h2{margin:8px 0 0;font-size:1.15rem}.update-notice{padding:8px;border:2px solid var(--gold);border-radius:var(--r-sm);background:var(--card);font-size:.85rem}.update-notice p{margin:0}.update-notice button{min-height:44px;width:100%;margin-top:6px}.quick-options{display:grid;gap:2px}.quick-screen{display:grid;gap:12px;padding:12px 0}.quick-screen p{margin:0}.quick-label{font-weight:900;letter-spacing:.12em;color:var(--muted)}.quick-task-card{display:flex;align-items:center;min-height:140px;padding:20px;border:3px solid var(--line);border-radius:var(--r-lg);background:var(--card)}.quick-timer-option summary{min-height:44px;padding:10px 0;cursor:pointer;font-weight:800;color:var(--muted)}.quick-screen .setup-title{font-size:clamp(2rem,10vw,2.8rem)}
+.room-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.room-choice{display:flex;align-items:center;gap:6px;min-height:56px;padding:6px;border:2px solid var(--line);border-radius:var(--r-sm);background:var(--card);font-size:.9rem;font-weight:800}.room-choice input{width:44px;height:44px;flex:none;margin:0;accent-color:var(--gold)}.room-actions{position:sticky;top:0;z-index:2;display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:6px 0;background:var(--bg)}.room-section{display:grid;gap:10px}.room-section h2{margin:8px 0 0;font-size:1.15rem}.update-notice{padding:8px;border:2px solid var(--gold);border-radius:var(--r-sm);background:var(--card);font-size:.85rem}.update-notice p{margin:0}.update-notice button{min-height:44px;width:100%;margin-top:6px}.quick-options{display:grid;gap:2px}.quick-timer-controls{display:grid;gap:10px;padding:4px 0}.quick-screen{display:grid;gap:12px;padding:12px 0}.quick-screen p{margin:0}.quick-label{font-weight:900;letter-spacing:.12em;color:var(--muted)}.quick-task-card{display:flex;align-items:center;min-height:140px;padding:20px;border:3px solid var(--line);border-radius:var(--r-lg);background:var(--card)}.quick-timer-option summary{min-height:44px;padding:10px 0;cursor:pointer;font-weight:800;color:var(--muted)}.quick-screen .setup-title{font-size:clamp(2rem,10vw,2.8rem)}
 .setup{display:flex;flex-direction:column;gap:8px;padding:2px 0 0}
 .setup > .setup-title{font-size:clamp(1.8rem,8vw,2.2rem)}.setup #setup-quick-play{min-height:48px;font-size:1rem;padding:8px;letter-spacing:0;text-transform:none}.setup .card{padding:10px}.setup .btn-xl{min-height:64px}.setup .intro{font-size:1rem}.spts,.hv,.lscore,.pt-num{font-variant-numeric:tabular-nums}
 .scr-win,.scr-miss{gap:6px;padding:12px}.scr-win .bigicon,.scr-miss .bigicon{width:64px;height:64px;font-size:2.5rem}.scr-win .points .pt-num,.scr-miss .points .pt-num{font-size:3rem}
@@ -1042,6 +1042,7 @@ function resetGame(state) {
   d.customTasks = customList(state).slice();
   d.hiddenTasks = hiddenList(state).slice();
   if (state.roomSetup) { d.roomSetup = cleanRoomSetup(state.roomSetup); }
+  copyQuickDefault(state, d);
   copyTaskFilters(state, d);
   if (state.casualCast) { d.casualCast = state.casualCast; }
   if (Array.isArray(state.casualUsed)) { d.casualUsed = state.casualUsed.slice(); }
@@ -1056,6 +1057,7 @@ function newParty(state) {
   d.customTasks = customList(state).slice();
   d.hiddenTasks = hiddenList(state).slice();
   if (state.roomSetup) { d.roomSetup = cleanRoomSetup(state.roomSetup); }
+  copyQuickDefault(state, d);
   copyTaskFilters(state, d);
   if (state.casualCast) { d.casualCast = state.casualCast; }
   if (Array.isArray(state.casualUsed)) { d.casualUsed = state.casualUsed.slice(); }
@@ -1385,9 +1387,10 @@ function sanitizeState(raw) {
   if (d.step !== "live") { d.endAt = null; }
   d.queuedNext = turnSteps.indexOf(d.step) >= 0 ? toInt(raw.queuedNext, 0, n - 1, null) : null;
   if (raw.roomSetup && typeof raw.roomSetup === "object" && !Array.isArray(raw.roomSetup)) { d.roomSetup = cleanRoomSetup(raw.roomSetup); }
+  copyQuickDefault(raw, d);
   copyTaskFilters(raw, d);
   if (raw.casualCast === "pair" || raw.casualCast === "trio") { d.casualCast = raw.casualCast; }
-  if (Array.isArray(raw.casualUsed)) { d.casualUsed = toStrList(raw.casualUsed, casualDeck(d).map(function (m) { return m.id; })); }
+  if (Array.isArray(raw.casualUsed)) { d.casualUsed = casualHistory(raw.casualUsed, casualDeck(d)); }
   /* Quick Play fields are added only when the save has them, so a save
      from before Quick Play loads exactly as it did. */
   if (Array.isArray(raw.quickUsed)) { d.quickUsed = toStrList(raw.quickUsed, quickDeck(d)); }
@@ -1672,8 +1675,8 @@ var QUICK_TASK_TYPES = {
   "people-middle-reverse": ["position","move"],
   "people-bunny-swap": ["position","mirror","move","roles"],
   "people-face-frame": ["position","move"],
-  "people-height-line": ["line","position","move"],
-  "people-double-point": ["position","move"],
+  "people-height-line": ["line","position","move","connect"],
+  "people-double-point": ["position","move","connect"],
   "people-center-point": ["position","move"],
   "people-three-fingers": ["move"],
   "people-wings": ["line","position","move"],
@@ -1682,12 +1685,12 @@ var QUICK_TASK_TYPES = {
   "book-sofa-audience": ["prop"],
   "cup-chair-crown": ["prop","move"],
   "cup-napkin-serve": ["prop","connect"],
-  "paper-cup-table": ["prop"],
+  "paper-cup-table": ["prop","move"],
   "spoon-cup-chair": ["prop"],
   "blanket-sofa-pair": ["prop","position"],
-  "ball-chair-under": ["prop"],
+  "ball-chair-under": ["prop","move"],
   "cup-doorway-gift": ["prop","connect"],
-  "paper-doorway-sign": ["prop"],
+  "paper-doorway-sign": ["prop","move"],
   "book-cup-shelf": ["prop","point"],
   "hat-chair-pillow": ["prop"],
   "hat-sofa-pair": ["prop","position","point"],
@@ -1699,23 +1702,23 @@ var QUICK_TASK_TYPES = {
   "book-clock-late": ["scene","prop","point","move"],
   "clock-spoon-pendulum": ["scene","prop","point","move"],
   "vase-plant-bouquet": ["scene","point","position","move"],
-  "bottle-bowl-soup": ["scene","prop","point"],
-  "ball-bench-sub": ["scene","point","prop","connect","mirror"],
+  "bottle-bowl-soup": ["scene","prop","point","move"],
+  "ball-bench-sub": ["scene","point","prop","connect","mirror","move","position"],
   "book-bowl-recipe": ["scene","point","prop","move"],
   "toy-chair-award": ["scene","point","move"],
-  "laptop-cup-interview": ["scene","prop","point"],
-  "vase-paper-museum": ["scene","prop","point"],
+  "laptop-cup-interview": ["scene","prop","point","move"],
+  "vase-paper-museum": ["scene","prop","point","move"],
   "bottle-chair-launch": ["scene","point","move"],
-  "clock-bench-bus": ["scene","line","position","point"],
-  "toy-book-story": ["scene","prop","point","mirror"],
+  "clock-bench-bus": ["scene","line","position","point","move"],
+  "toy-book-story": ["scene","prop","point","mirror","move"],
   "hat-plant-tour": ["scene","prop","point","move"],
   "remote-sofa-rewind": ["scene","position","point","move"],
-  "scan.book": ["prop","scene"],
+  "scan.book": ["prop","scene","move","connect"],
   "scan.chair": ["move","connect"],
   "scan.cup": ["prop","scene","move"],
   "scan.ball": ["prop","move"],
   "scan.spoon": ["prop","scene","move"],
-  "scan.sofa": ["position","move"],
+  "scan.sofa": ["position","move","connect"],
   "scan.table": ["position","point","move"],
   "scan.bottle": ["point","move"],
   "scan.vase": ["point","move"],
@@ -1727,90 +1730,90 @@ var QUICK_TASK_TYPES = {
   "scan.bowl": ["point","mirror","move","position"],
   "scan.bench": ["point","move"],
   "scan.toy": ["point","move"],
-  "pair-suitcase": ["scene"],
-  "pair-news": ["scene"],
-  "pair-mirror": ["scene","mirror"],
+  "pair-suitcase": ["scene","move"],
+  "pair-news": ["scene","move"],
+  "pair-mirror": ["scene","mirror","move"],
   "pair-photo": ["scene","move"],
-  "pair-magic": ["scene"],
-  "pair-pizza": ["scene"],
-  "pair-pillow": ["scene","prop","connect"],
-  "pair-hat": ["scene","prop","roles"],
+  "pair-magic": ["scene","move"],
+  "pair-pizza": ["scene","move"],
+  "pair-pillow": ["scene","prop","connect","move"],
+  "pair-hat": ["scene","prop","roles","move"],
   "pair-cup": ["scene","prop","move"],
-  "pair-book": ["scene","prop"],
-  "pair-remote-tv": ["scene","point"],
+  "pair-book": ["scene","prop","move"],
+  "pair-remote-tv": ["scene","point","move"],
   "pair-chair": ["scene","move"],
   "trio-band": ["scene","move"],
-  "trio-popcorn": ["scene"],
-  "trio-parade": ["scene"],
+  "trio-popcorn": ["scene","move"],
+  "trio-parade": ["scene","move"],
   "trio-aquarium": ["scene","move"],
   "trio-rockets": ["scene","move"],
   "trio-bakery": ["scene","move"],
-  "trio-hat": ["scene","prop"],
-  "trio-pillow": ["scene","prop"],
-  "trio-cup": ["scene","prop"],
-  "trio-book": ["scene","prop"],
-  "trio-remote-tv": ["scene","point"],
+  "trio-hat": ["scene","prop","move"],
+  "trio-pillow": ["scene","prop","move"],
+  "trio-cup": ["scene","prop","move"],
+  "trio-book": ["scene","prop","move"],
+  "trio-remote-tv": ["scene","point","move"],
   "trio-chair": ["scene","move"],
   "pair.scene.paper": ["scene","prop","move","roles"],
   "trio.scene.paper": ["scene","prop","move"],
   "pair.scene.napkin": ["scene","prop","roles"],
   "trio.scene.napkin": ["scene","prop"],
-  "pair.scene.ball": ["scene","prop","roles"],
-  "trio.scene.ball": ["scene","prop"],
-  "pair.scene.spoon": ["scene","prop","roles"],
-  "trio.scene.spoon": ["scene","prop"],
-  "pair.scene.blanket": ["scene","prop","roles"],
-  "trio.scene.blanket": ["scene","prop"],
-  "pair.scene.table": ["scene","roles"],
-  "trio.scene.table": ["scene"],
-  "pair.scene.sofa": ["scene","position","roles"],
-  "trio.scene.sofa": ["scene","position"],
-  "pair.scene.floor": ["scene","roles"],
-  "trio.scene.floor": ["scene"],
-  "pair.scene.doorway": ["scene","point","roles"],
-  "trio.scene.doorway": ["scene","point"],
-  "pair.scene.shelf": ["scene","roles"],
-  "trio.scene.shelf": ["scene"],
-  "pair.scene.bottle": ["scene","point","roles"],
-  "trio.scene.bottle": ["scene","point"],
-  "pair.scene.vase": ["scene","roles"],
-  "trio.scene.vase": ["scene"],
-  "pair.scene.clock": ["scene","point","roles"],
-  "trio.scene.clock": ["scene","point"],
-  "pair.scene.plant": ["scene","point","roles"],
-  "trio.scene.plant": ["scene","point"],
+  "pair.scene.ball": ["scene","prop","roles","move"],
+  "trio.scene.ball": ["scene","prop","move"],
+  "pair.scene.spoon": ["scene","prop","roles","move"],
+  "trio.scene.spoon": ["scene","prop","move"],
+  "pair.scene.blanket": ["scene","prop","roles","move"],
+  "trio.scene.blanket": ["scene","prop","move"],
+  "pair.scene.table": ["scene","roles","move"],
+  "trio.scene.table": ["scene","move"],
+  "pair.scene.sofa": ["scene","position","roles","move"],
+  "trio.scene.sofa": ["scene","position","move"],
+  "pair.scene.floor": ["scene","roles","move"],
+  "trio.scene.floor": ["scene","move"],
+  "pair.scene.doorway": ["scene","point","roles","move"],
+  "trio.scene.doorway": ["scene","point","move"],
+  "pair.scene.shelf": ["scene","roles","move"],
+  "trio.scene.shelf": ["scene","move"],
+  "pair.scene.bottle": ["scene","point","roles","move"],
+  "trio.scene.bottle": ["scene","point","move"],
+  "pair.scene.vase": ["scene","roles","move"],
+  "trio.scene.vase": ["scene","move"],
+  "pair.scene.clock": ["scene","point","roles","move"],
+  "trio.scene.clock": ["scene","point","move"],
+  "pair.scene.plant": ["scene","point","roles","move"],
+  "trio.scene.plant": ["scene","point","move"],
   "pair.scene.tv": ["scene","roles"],
-  "trio.scene.tv": ["scene"],
-  "pair.scene.remote": ["scene","roles"],
-  "trio.scene.remote": ["scene"],
+  "trio.scene.tv": ["scene","move"],
+  "pair.scene.remote": ["scene","roles","move"],
+  "trio.scene.remote": ["scene","move","mirror"],
   "pair.scene.laptop": ["scene","roles"],
-  "trio.scene.laptop": ["scene"],
-  "pair.scene.bowl": ["scene","roles"],
-  "trio.scene.bowl": ["scene"],
-  "pair.scene.bench": ["scene","point","roles"],
-  "trio.scene.bench": ["scene","point"],
-  "pair.scene.toy": ["scene","roles"],
-  "trio.scene.toy": ["scene"],
+  "trio.scene.laptop": ["scene","move"],
+  "pair.scene.bowl": ["scene","roles","move"],
+  "trio.scene.bowl": ["scene","move"],
+  "pair.scene.bench": ["scene","point","roles","move"],
+  "trio.scene.bench": ["scene","point","move"],
+  "pair.scene.toy": ["scene","roles","move"],
+  "trio.scene.toy": ["scene","move"],
   "pair-find-distance": ["find","point","move"],
   "pair-find-hum": ["find","point"],
-  "pair-find-duet": ["find","scene"],
+  "pair-find-duet": ["find","scene","move"],
   "trio-find-distance": ["find","point"],
-  "trio-find-hum": ["find","point"],
-  "trio-find-band": ["find","scene"],
+  "trio-find-hum": ["find","point","move"],
+  "trio-find-band": ["find","scene","move"],
   "trio-height-parade": ["line","position","move"],
-  "pair-place-swap": ["position","move","scene"]
+  "pair-place-swap": ["position","move","scene","connect"]
 };
 var CUSTOM_ROOM_TYPES = {
-  "party": ["scene","point"],
-  "pair": ["scene","point"],
-  "trio": ["scene"],
-  "trioBoth": ["scene","point"],
+  "party": ["scene","point","move"],
+  "pair": ["scene","point","move"],
+  "trio": ["scene","move","connect"],
+  "trioBoth": ["scene","point","move"],
   "legacy": ["point","move"]
 };
 var SCORED_TYPES = {
   "Sit in a specific chair chosen by the group.": ["move"],
   "Pick up a pillow and place it on the couch.": ["prop"],
-  "Give someone a high-five.": ["connect"],
+  "Give someone a high-five.": ["connect","move"],
   "Put on sunglasses.": ["prop"],
   "Pick up a napkin and hand it to someone.": ["prop","connect"],
   "Touch the birthday sign.": ["prop"],
@@ -1820,31 +1823,31 @@ var SCORED_TYPES = {
   "Spin exactly two times.": ["move"],
   "Sit on the floor.": ["move"],
   "Pick up a cup and place it on a table.": ["prop"],
-  "Give someone a fist bump.": ["connect"],
+  "Give someone a fist bump.": ["connect","move"],
   "Put your hands on your head.": ["move"],
   "Walk backward three steps.": ["move"],
-  "Pretend to take a selfie.": ["scene"],
+  "Pretend to take a selfie.": ["scene","move"],
   "Point both thumbs toward yourself.": ["move"],
   "Touch something gold.": ["find","prop"],
   "Touch something pink.": ["find","prop"],
   "Pick up a blanket and fold it once.": ["prop"],
   "Stand beside two people.": ["position"],
   "Make peace signs with both hands.": ["move"],
-  "Pretend to sing into an imaginary microphone.": ["scene"],
+  "Pretend to sing into an imaginary microphone.": ["scene","move"],
   "Give someone a thumbs-up.": ["move","connect"],
-  "Place both hands on a table.": ["prop"],
+  "Place both hands on a table.": ["prop","move"],
   "Pretend to bow after a performance.": ["scene","move"],
-  "Find a pillow and hug it.": ["find","prop"],
+  "Find a pillow and hug it.": ["find","prop","move"],
   "Stand behind a chair.": ["move"],
   "Tap the top of a chair three times.": ["prop","move"],
-  "Pretend to take a picture of the group.": ["scene"],
+  "Pretend to take a picture of the group.": ["scene","move"],
   "Hold up the number 10 using your fingers.": ["move"],
   "Do one slow-motion dance move.": ["move"],
-  "Pretend to blow out birthday candles.": ["scene"],
+  "Pretend to blow out birthday candles.": ["scene","move"],
   "Put your hands together like you are praying.": ["move"],
   "Pretend to be freezing cold.": ["scene"],
   "Walk like you are on a fashion runway.": ["scene","move"],
-  "Pick up something soft and hold it over your head.": ["find","prop"],
+  "Pick up something soft and hold it over your head.": ["find","prop","move"],
   "Sit beside someone wearing black.": ["position"],
   "Find something circular and touch it.": ["find","prop"],
   "Pretend to be a sleepy koala.": ["scene"],
@@ -1853,9 +1856,9 @@ var SCORED_TYPES = {
   "Wave at someone with both hands.": ["move","connect"],
   "Stand on one foot for three seconds.": ["move"],
   "Walk like a robot for three steps.": ["scene","move"],
-  "Pretend to catch a giant invisible butterfly.": ["scene"],
+  "Pretend to catch a giant invisible butterfly.": ["scene","move"],
   "Pretend to be a T. rex with tiny arms.": ["scene","move"],
-  "Pick up a pillow and hold it behind your back.": ["prop"],
+  "Pick up a pillow and hold it behind your back.": ["prop","move"],
   "Touch something blue.": ["find","prop"],
   "Touch something purple.": ["find","prop"],
   "Touch something green.": ["find","prop"],
@@ -1863,9 +1866,9 @@ var SCORED_TYPES = {
   "Touch a wall.": ["prop"],
   "Freeze like a statue for three seconds.": ["scene","move"],
   "Do a tiny happy dance.": ["move"],
-  "Pick up a paper plate and hold it up high.": ["prop"],
+  "Pick up a paper plate and hold it up high.": ["prop","move"],
   "Pretend to be a cat stretching.": ["scene","move"],
-  "Pretend to play air guitar.": ["scene"],
+  "Pretend to play air guitar.": ["scene","move"],
   "Pretend to drum on your knees.": ["scene","move"],
   "Tap a rhythm on a table with both hands.": ["prop","move"],
   "Sit on the couch.": ["move"],
@@ -1875,8 +1878,8 @@ var SCORED_TYPES = {
   "Pick up a blanket and wrap it around your shoulders.": ["prop"],
   "Sit down and put a pillow on your lap.": ["prop"],
   "Waddle like a penguin for three steps.": ["scene","move"],
-  "Pretend to put on a crown.": ["scene"],
-  "Pretend to open a gift and look amazed.": ["scene"],
+  "Pretend to put on a crown.": ["scene","move"],
+  "Pretend to open a gift and look amazed.": ["scene","move"],
   "Strike a superhero pose.": ["scene","move"],
   "Hold a napkin like a flag and wave it.": ["prop","scene","move"],
   "Pretend to zip your lips and lock them.": ["scene","move"],
@@ -1911,12 +1914,13 @@ var PRACTICE_TYPES = {
    and unclassified. These tags describe the action independently of room and cast. */
 function typeForMission(m, state) {
   if (m.kind === "family") { return ["family"]; }
+  var tags;
   if (m.kind === "custom-room") {
-    if (/^room\.custom\.(object|place|both)$/.test(m.id)) { return CUSTOM_ROOM_TYPES.legacy; }
     var cast = state.casualCast || "party";
-    return cast === "trio" && m.objects.length && m.locations.length ? CUSTOM_ROOM_TYPES.trioBoth : CUSTOM_ROOM_TYPES[cast];
-  }
-  return QUICK_TASK_TYPES[m.id] || [];
+    if (/^room\.custom\.(object|place|both)$/.test(m.id)) { tags = CUSTOM_ROOM_TYPES.legacy; }
+    else { tags = cast === "trio" && m.objects.length && m.locations.length ? CUSTOM_ROOM_TYPES.trioBoth : CUSTOM_ROOM_TYPES[cast]; }
+  } else { tags = QUICK_TASK_TYPES[m.id] || []; }
+  return m.familyId ? tags.concat("family") : tags;
 }
 function typeForText(t, state, practice) {
   if (practice) { return PRACTICE_TYPES[t] || []; }
@@ -1949,7 +1953,9 @@ function keepOtherHistory(used, pool, drawn) {
 }
 
 function currentCasualMission(state, id) {
-  var mission = casualDeck(state).find(function (m) { return m.id === id; });
+  if (typeof id !== "string") { return null; }
+  var mission = casualDeck(state).find(function (m) { return m.id === id || m.familyId === id; });
+  if (mission && mission.familyId === id) { return {id:id, text:mission.familyText, objects:[], locations:[], kind:"family"}; }
   if (!mission && /^room\.custom\.(object|place|both)$/.test(id)) {
     var old = customRoomMission(cleanRoomSetup(state.roomSetup), null, true);
     if (old && old.id === id && casualNameFree(old.text, state)) { return old; }
@@ -1981,23 +1987,32 @@ function casualDeck(state) {
   var seenText = Object.create(null);
   return deck.filter(function (m) {
     var key = m.text.replace(/\s+/g, " ").trim().toLowerCase();
-    if (!casualNameFree(m.text, state) || seenText[key]) { return false; }
-    seenText[key] = true;
+    if (!casualNameFree(m.text, state)) { return false; }
+    if (seenText[key]) {
+      // A family copy shares the built-in card's draw identity and keeps both kinds of eligibility.
+      if (m.kind === "family") { seenText[key].familyId = m.id; seenText[key].familyText = m.text; }
+      return false;
+    }
+    seenText[key] = m;
     return true;
   });
+}
+function casualHistory(used, deck) {
+  var aliases = new Map(deck.filter(function (m) { return m.familyId; }).map(function (m) { return [m.familyId, m.id]; }));
+  var ids = Array.isArray(used) ? used.map(function (id) { return aliases.get(id) || id; }) : [];
+  return toStrList(ids, deck.map(function (m) { return m.id; }));
 }
 function casualDraw(state, rng, preferRoom, addedItems) {
   var s = cloneState(state);
   var full = casualDeck(s);
   var deck = quickMatches(s, full);
   if (!deck.length) {
-    var ready = newQuick(s);
-    if (s.quick) { ready.len = s.quick.len; }
-    s.quick = ready;
+    s.quick = newQuick(s);
     return { ok: true, state: s };
   }
   var ids = deck.map(function (m) { return m.id; });
-  var used = toStrList(s.casualUsed, ids);
+  var known = casualHistory(s.casualUsed, full);
+  var used = toStrList(known, ids);
   var previous = s.quick && deck.find(function (m) { return m.id === s.quick.taskId; });
   var useRoom = preferRoom || (s.roomSetup && (!previous || !(previous.objects.length || previous.locations.length)));
   function chooseRoomTask(pool) {
@@ -2032,10 +2047,11 @@ function casualDraw(state, rng, preferRoom, addedItems) {
   }
   var draw = drawFromDeck(ids, used, rng, useRoom ? chooseRoomTask : firstVisit ? firstPair : null);
   var mission = deck.filter(function (m) { return m.id === draw.item; })[0];
-  var len = s.quick && TIMER_OPTIONS.indexOf(s.quick.len) >= 0 ? s.quick.len : s.defaultTimer;
-  var known = toStrList(s.casualUsed, full.map(function (m) { return m.id; }));
+  var len = quickDefaultLength(s);
   s.casualUsed = keepOtherHistory(known, ids, draw.used);
-  s.quick = { step: "secret", task: mission.text, endAt: null, len: len, done: null, bank: "casual-v1", taskId: mission.id };
+  var familyCopy = s.quickFilter === "family" && mission.familyId;
+  s.quick = { step: "secret", task: familyCopy ? mission.familyText : mission.text, endAt: null, len: len, done: null,
+    bank: "casual-v1", taskId: familyCopy || mission.id };
   return { ok: true, state: s };
 }
 function selectCasualCast(state, cast, rng) {
@@ -2067,8 +2083,21 @@ function saveRoomSetup(state, raw, rng) {
   return casualDraw(s, rng, true, added);
 }
 
+function quickDefaultLength(state) {
+  return TIMER_OPTIONS.includes(state.quickDefaultTimer) ? state.quickDefaultTimer : DEFAULT_TIMER;
+}
+function copyQuickDefault(source, dest) {
+  if (TIMER_OPTIONS.includes(source.quickDefaultTimer)) { dest.quickDefaultTimer = source.quickDefaultTimer; }
+}
+function quickChooseTime(state, seconds, makeDefault) {
+  if (!quickAt(state, ["go"]) || state.quick.done || state.quick.endAt !== null || !TIMER_OPTIONS.includes(seconds)) { return quickNope(); }
+  var s = cloneState(state);
+  s.quick.len = seconds;
+  if (makeDefault) { s.quickDefaultTimer = seconds; }
+  return {ok:true, state:s};
+}
 function newQuick(state) {
-  var len = TIMER_OPTIONS.indexOf(state.defaultTimer) >= 0 ? state.defaultTimer : DEFAULT_TIMER;
+  var len = quickDefaultLength(state);
   return { step: "ready", task: null, endAt: null, len: len, done: null };
 }
 
@@ -2102,7 +2131,7 @@ function quickDraw(state, rng) {
   if (!deck.length) { s.quick = newQuick(s); return { ok: true, state: s }; }
   var d = drawFromDeck(deck, Array.isArray(s.quickUsed) ? s.quickUsed : [], rng);
   s.quickUsed = d.used;
-  s.quick = { step: "secret", task: d.item, endAt: null, len: s.quick.len, done: null };
+  s.quick = { step: "secret", task: d.item, endAt: null, len: quickDefaultLength(s), done: null };
   return { ok: true, state: s };
 }
 
@@ -3302,6 +3331,28 @@ function importGame(text) {
     return last && quickDeck(S).includes(last) ? last : "";
   }
 
+  function quickTimerOptions(q) {
+    var choices = TIMER_OPTIONS.map(function (seconds) {
+      return '<label for="quick-time-' + seconds + '"><input type="radio" name="quick-time" id="quick-time-' + seconds +
+        '" value="' + seconds + '"' + (q.len === seconds ? ' checked' : '') + '><span>' + seconds + '<small>seconds</small></span></label>';
+    }).join("");
+    return '<details class="quick-timer-option"><summary>Optional timer: off. Change time</summary><div class="quick-timer-controls">' +
+      '<fieldset class="seg"><legend>This turn</legend>' + choices + '</fieldset>' +
+      '<button type="button" id="quick-timer-start" class="btn btn-ghost" data-act="quick-timer-start">Start a ' + q.len + ' Second Timer</button>' +
+      '<p class="hint" id="quick-default-value">Default for later Quick Play turns and games: ' + quickDefaultLength(S) + ' seconds.</p>' +
+      '<button type="button" id="quick-timer-default" class="btn-quiet" data-act="quick-timer-default">Save ' + q.len + ' seconds as default</button></div></details>';
+  }
+  function changeQuickTime(seconds, makeDefault) {
+    var r = quickChooseTime(S, seconds, makeDefault);
+    if (!r.ok) { return; }
+    S = r.state;
+    save();
+    $("quick-timer-start").textContent = "Start a " + seconds + " Second Timer";
+    $("quick-timer-default").textContent = "Save " + seconds + " seconds as default";
+    $("quick-default-value").textContent = "Default for later Quick Play turns and games: " + quickDefaultLength(S) + " seconds.";
+    announce(makeDefault ? seconds + " seconds saved as your Quick Play default." : seconds + " seconds for this turn.");
+  }
+
   /* The hidden view reveals its card only on a deliberate host peek. */
   function renderQuick() {
     var q = S.quick;
@@ -3320,7 +3371,7 @@ function importGame(text) {
       var card = q.bank === "casual-v1" ? currentCasualMission(S, q.taskId) : null;
       var source = card && card.kind === "family" ? "Your task" : card && (card.objects.length || card.locations.length) ? "For your room" : card && typeForMission(card, S).includes("find") ? "Use visible objects in your room" : q.bank === "casual-v1" ? "No props needed" : "Your saved task";
       h += '<p class="quick-label">TASK CHALLENGE</p><h1 id="h-quick" class="setup-title" tabindex="-1" data-focus>GROUP ONLY</h1>' +
-        '<p class="small">' + (S.casualCast === "trio" ? "Choose one role each. Count to three and act at the same time." : S.casualCast === "pair" ? "Read together. Pick one role each and act it out." : "One guesser leaves the room. Choose willing helpers. Guide the guesser with sounds only.") + '</p>' +
+        '<p class="small">' + (S.casualCast === "trio" ? "Choose one role each. On three, act together to complete the task." : S.casualCast === "pair" ? "Pick one role each. Complete the task together." : "One guesser steps out. Willing helpers use sounds only. The guesser wins by doing the task.") + '</p>' +
         '<div class="quick-task-card"><p id="quick-task" class="task-text' + (card && card.kind === "custom-room" ? ' custom-task' : '') + '">' + esc(q.task) + '</p></div><p id="quick-source" class="hint">' + source + '</p>' +
         '<button type="button" id="quick-another" class="btn btn-gold" data-act="quick-another"' + filter.disabled + '>Next Task</button>' +
         '<button type="button" id="quick-hide" class="btn btn-ghost" data-act="quick-hide">Hide Task</button>' + filter.html + options + '</section>';
@@ -3333,7 +3384,7 @@ function importGame(text) {
       return { html: h, screen: "quick" };
     }
     h += '<p class="quick-label">TASK CHALLENGE</p><h1 id="h-quick" class="setup-title" tabindex="-1" data-focus>' + (q.done === "up" ? "TIME'S UP!" : q.done === "got" ? "THEY GOT IT!" : "TASK HIDDEN") + '</h1>' +
-      (S.casualCast ? '<p class="lead">Act out your roles together.</p>' : '<p class="lead">Guide the guesser with sounds only.</p><p class="small">Helpers can act out the task. Give clues with sounds only.</p>');
+      (S.casualCast ? '<p class="lead">Complete the task by acting out your roles together.</p>' : '<p class="lead">Guide the guesser with sounds only.</p><p class="small">Helpers can act it out. The guesser wins by doing the task.</p>');
     if (q.endAt !== null) {
       var msLeft = Math.max(0, q.endAt - Date.now());
       h += '<div id="quick-timer">' + liveRing(remainingSeconds(q.endAt, Date.now()), Math.min(1, msLeft / (q.len * 1000)), "seconds") + '</div>';
@@ -3346,7 +3397,7 @@ function importGame(text) {
     if (!q.done) {
       if (secret) { h += '<button type="button" id="quick-peek" class="btn-quiet" data-act="quick-peek">Host peek</button>'; }
       if (q.endAt === null) {
-        h += '<details class="quick-timer-option"><summary>Optional timer: off</summary><button type="button" id="quick-timer-start" class="btn btn-ghost" data-act="quick-timer-start">Start a ' + q.len + ' Second Timer</button></details>';
+        h += quickTimerOptions(q);
       }
     }
     h += options + '</section>';
@@ -4279,6 +4330,7 @@ function importGame(text) {
     },
     "quick-rehide": function () { ui.peekRound = null; ui.focusId = "quick-peek"; render(); },
     "quick-hide": function () { quickStep(quickHide(S)); },
+    "quick-timer-default": function () { if (S.quick) { changeQuickTime(S.quick.len, true); } },
     "quick-timer-start": function () {
       var r = quickTimerStart(S, Date.now());
       if (!r.ok) { return; }
@@ -4361,6 +4413,8 @@ function importGame(text) {
       reader.onload = function () { ui.transferText = String(reader.result); ui.transferDirty = !!ui.transferText.trim(); offerImport(ui.transferText); syncUpdateNotice(); };
       reader.onerror = function () { transferMessage("That file could not be read. Your current game has not changed.", true); };
       reader.readAsText(f);
+    } else if (t.name === "quick-time") {
+      withWriter(function () { if (t.isConnected && t.checked) { changeQuickTime(Number(t.value), false); } });
     } else if (t.name === "timer") {
       var v = Number(t.value);
       if (TIMER_OPTIONS.indexOf(v) >= 0) { withWriter(function () { S.timerLen = v; save(); }); }
